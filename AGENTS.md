@@ -4,26 +4,45 @@
 
 This research prototype runs from a source checkout. Keep the code and tooling small;
 avoid adding release automation, distribution support, or application frameworks.
-It compares rendering pipelines on one deterministic Franka FR3 robot
-scene. Keep renderer inputs equivalent so that output differences reflect rendering
-quality, not different geometry, animation, cameras, materials, or lighting.
+It compares rendering pipelines on one deterministic Franka FR3 robot scene. Keep
+renderer inputs equivalent so that output differences reflect rendering quality and
+performance, not different geometry, animation, cameras, materials, or lighting.
 
 The canonical environment is assembled with MuJoCo `MjSpec` in
-`src/robotic_renderers/scene.py`. The regular backends are MuJoCo OpenGL, MuJoCo Warp,
-Warp + OptiX, Blender Cycles, remote NVIDIA ovrtx, and remote Mitsuba 3. Cosmos 3 is an optional
+`src/robotic_renderers/scene.py`. The six regular backends are MuJoCo OpenGL (`opengl`),
+MuJoCo Warp (`warp`), Warp + OptiX (`warp-optix`), Blender Cycles (`blender`), remote
+NVIDIA ovrtx (`ovrtx`), and remote Mitsuba 3 (`mitsuba`). Cosmos 3 is an optional
 generative post-process, not another renderer.
+
+## Repository layout
+
+- `src/robotic_renderers/scene.py`: canonical `MjSpec` scene, materials, lights, and trajectories.
+- `src/robotic_renderers/scene_bundle.py`, `geometry.py`: renderer-neutral scene export and mesh helpers.
+- `src/robotic_renderers/registry.py`: single source of truth for backend names, modules, titles, and capabilities.
+- `src/robotic_renderers/backends/`: renderer adapters and isolated worker entry points.
+- `src/robotic_renderers/cli.py`: CLI argument parsing, validation, and command dispatch.
+- `src/robotic_renderers/workflows/`: multi-backend tiled recording (`tiled.py`) and Cosmos 3 (`cosmos3.py`).
+- `src/robotic_renderers/benchmarks/throughput.py`: multi-GPU steady-state throughput harness.
+- `src/robotic_renderers/pixels.py`, `media.py`, `remote.py`, `processes.py`: device RGB kernels, encoding/display, SSH/rsync/cleanup, and subprocess supervision.
+- `runtime/`: frozen Linux worker environments (`warp`, `warp-optix`, `mitsuba`, `ovrtx`) and `cosmos/manifest.toml`.
+- `docs/`: detailed notes on backend parity, benchmarking, and Cosmos 3.
+- `tests/`: unit and marked `integration`, `gpu`, and `remote` pytest suites.
+- `third_party/`, `videos/`: vendored FR3 assets and Git-LFS curated comparison videos with `videos/manifest.json`.
 
 ## Development environment
 
-- Use Python 3.12 and the checked-in uv lockfile: `uv sync`.
+- Use Python 3.12 and the checked-in uv lockfile: `uv sync --locked`.
 - Run Python tools through `uv run` so they use the managed environment.
-- Blender is an external application and runs the
-  `robotic_renderers.backends.blender` worker with its bundled, version-matched Python
-  API. Do not install a mismatched `bpy` wheel into the uv environment.
+- Keep shared dependency versions aligned between root `uv.lock` and `runtime/*/uv.lock`,
+  and keep version constants in `mitsuba.py`, `ovrtx.py`, and `cosmos3.py` in sync with
+  their runtime pins (enforced by `tests/test_dependencies.py`).
+- Blender is an external application and runs the `robotic_renderers.backends.blender`
+  worker with its bundled, version-matched Python API. Do not install a mismatched `bpy`
+  wheel into the uv environment.
 - Linux CUDA/RTX rendering, remote benchmarks, and Cosmos 3 use a configurable SSH host.
   Documentation and tests must use the neutral `render-host` placeholder and must not
-  expose maintainer infrastructure. Keep model caches, downloaded runtimes, and generated
-  build products outside Git.
+  expose maintainer hostnames, IPs, or local paths. Keep model caches, downloaded
+  runtimes, and generated build products outside Git.
 
 ## Architecture and coding rules
 
@@ -31,16 +50,22 @@ generative post-process, not another renderer.
   object-oriented abstractions.
 - Treat `src/robotic_renderers/scene.py` as the source of truth for robot pose, props,
   materials, lighting, floor scale, camera intrinsics, and orbit trajectory.
-- Keep the default output at 1280x720 unless a caller explicitly overrides it.
-- Preserve the close, slow camera orbit around the robot origin for recorded videos.
+- Keep the default output at 1280x720 unless a caller explicitly overrides it, and
+  preserve the close, two-orbit camera trajectory for recorded videos.
+- Keep `src/robotic_renderers/registry.py` as the single registry for backend metadata.
 - Backend adapters should expose the same functional surface where applicable:
   `backend_status`, `render_frame`, `render_still`, `render_live`, `record_video`, and
   `benchmark`.
-- Add user-facing orchestration to `src/robotic_renderers/cli.py`; keep backend-specific
+- Keep CLI parsing and dispatch in `src/robotic_renderers/cli.py`, multi-backend and
+  generative workflows in `src/robotic_renderers/workflows/`, and backend-specific
   implementation in `src/robotic_renderers/backends/`.
-- Keep Blender subprocesses and renderer workers isolated. Do not move Blender rendering
-  into the uv interpreter.
-- Keep labels and frame timing synchronized in tiled comparison videos.
+- Keep Blender subprocesses and remote renderer workers isolated. Do not move Blender
+  rendering into the uv interpreter.
+- Fail explicitly rather than silently falling back: `warp-optix` must reject fallback to
+  ordinary `warp`, and CUDA tiled FFmpeg composition must report errors rather than
+  silently switching to CPU filters.
+- Keep labels and frame timing synchronized in tiled comparison videos. Keep `video_fps`
+  (encoded timeline rate) distinct from `render_fps` (measured throughput) in results.
 - Treat ovrtx `pathtraced` and `realtime` as explicit modes of one backend. When
   path-traced RGB is requested with auxiliary outputs, keep RGB on the converged
   path-tracing product and use a synchronized real-time annotation product for AOVs.
@@ -49,38 +74,49 @@ generative post-process, not another renderer.
 
 - A backend translation must preserve canonical geometry, transforms, materials, camera
   motion, checker-tile scale, sky, and the key/fill/rim light rig.
-- Small exposure or color-response compensation is acceptable only to match perceived
-  light levels. Document intentional backend-specific deviations in `README.md`.
+- Small exposure, light-unit, or color-response compensation is acceptable only to match
+  perceived light levels. Document intentional backend-specific deviations in
+  `docs/backend-parity.md` and summarize them in `README.md`.
 - Do not improve one renderer by silently changing its scene content or framing.
 - Prefer high-quality settings for final examples, but keep sample counts and other
   quality controls configurable for iteration and benchmarks.
 
 ## Validation
 
-Before committing a change, run:
+Before committing a change, run the CI checks:
 
 ```bash
 uv run ruff check .
-uv run pytest -q
+uv run ruff format --check .
+uv run pytest -q -m "not integration and not gpu and not remote"
 ```
 
-For renderer changes, also run the smallest relevant still or short video smoke test.
-For orchestration changes, verify both the individual backend path and `--backend all`.
-Do not claim a remote backend works unless its remote command and returned artifact were
-actually checked.
+Run `uv run pytest -q` (or targeted `integration`, `gpu`, or `remote` tests) when those
+environments are available.
 
-## Assets and generated files
+For renderer changes, also run the smallest relevant still or short video smoke test.
+For orchestration changes, verify both an individual backend path and `--backend all`.
+Do not claim a remote backend or GPU path works unless its command and returned artifact
+were actually checked.
+
+## Assets, security, and generated files
 
 - Preserve the MuJoCo Menagerie provenance, pinned commit, and Apache-2.0 license files
   under `third_party/`. Avoid gratuitous edits to vendored FR3 assets.
-- Keep curated example videos in `videos/`. Do not replace them unless a task requires a
-  newly verified example.
-- Never commit `.venv`, `build`, `outputs`, caches, rendered frame sequences, downloaded
-  Blender/ovrtx distributions, model weights, access tokens, or credentials.
+- Keep curated example videos in `videos/` (MP4 files use Git LFS). Do not replace them
+  unless a task requires a newly verified example; when updated, keep
+  `videos/manifest.json` sizes and SHA-256 digests in sync and never leave local absolute
+  paths (`/Users/`, `/home/`, `/private/`) in checked-in metadata.
+- Never commit `.venv`, `build`, `outputs`, caches, rendered frame sequences, generated
+  benchmark reports, downloaded Blender/ovrtx distributions, model weights, access
+  tokens, or credentials.
 - The Cosmos service must remain loopback-only on its remote host. Do not expose its API
   publicly or add secrets to command-line examples.
 
 ## Documentation
 
-Update `README.md` whenever commands, defaults, backend availability, remote host setup,
-or performance behavior changes. Keep examples executable from the repository root.
+Update `README.md` and the relevant docs under `docs/` (`docs/backend-parity.md`,
+`docs/benchmarking.md`, `docs/cosmos3.md`) whenever commands, defaults, backend
+availability, remote host setup, parity compensations, or performance behavior changes.
+Keep examples executable from the repository root. Review `THIRD_PARTY.md` before
+publishing benchmark results.
