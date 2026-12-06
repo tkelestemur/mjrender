@@ -75,6 +75,35 @@ wheels = [
 ]
 
 [[package]]
+name = "mjrender-warp-optix-runtime"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "imageio" },
+    { name = "imageio-ffmpeg" },
+    { name = "mujoco" },
+    { name = "mujoco-warp" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "usd-core" },
+    { name = "warp-lang" },
+    { name = "warp-optix" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imageio", specifier = "==2.38.1" },
+    { name = "imageio-ffmpeg", specifier = "==0.8.1" },
+    { name = "mujoco", specifier = "==4.0.1" },
+    { name = "mujoco-warp", url = "https://github.com/google-deepmind/mujoco_warp/archive/cafb631fbda1ff69ef9db0bd6c6bc57896dc889d.tar.gz" },
+    { name = "numpy", specifier = "==2.5.4" },
+    { name = "pillow", specifier = "==13.0.0" },
+    { name = "usd-core", specifier = "==26.11" },
+    { name = "warp-lang", specifier = "==1.19.0" },
+    { name = "warp-optix", specifier = "==0.3.0" },
+]
+
+[[package]]
 name = "mujoco"
 version = "4.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -200,35 +229,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/62/34/19c969b2c557c6244a3c83f74b61ad2d5aaf798a29926908a6252f9c9649/pyoptix-9.1.1.tar.gz", hash = "sha256:7255570544a5fdf2885998231172edc1978bce1fe883f86e9940a0ff2192f791", size = 8938965, upload-time = "2026-11-06T15:48:36.765Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/72/b0/da72e66b8ede0db8ab586a824c7aec584e6b9ee2243c884207868f8b45b3/pyoptix-9.1.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e8438e7a02b4b89333c6ba3e034d299ad40d62835b8792f3d9b4761e82c860a1", size = 818048, upload-time = "2026-11-06T15:48:31.455Z" },
-]
-
-[[package]]
-name = "robotic-renderers-warp-optix-runtime"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "imageio" },
-    { name = "imageio-ffmpeg" },
-    { name = "mujoco" },
-    { name = "mujoco-warp" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "usd-core" },
-    { name = "warp-lang" },
-    { name = "warp-optix" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "imageio", specifier = "==2.38.1" },
-    { name = "imageio-ffmpeg", specifier = "==0.8.1" },
-    { name = "mujoco", specifier = "==4.0.1" },
-    { name = "mujoco-warp", url = "https://github.com/google-deepmind/mujoco_warp/archive/cafb631fbda1ff69ef9db0bd6c6bc57896dc889d.tar.gz" },
-    { name = "numpy", specifier = "==2.5.4" },
-    { name = "pillow", specifier = "==13.0.0" },
-    { name = "usd-core", specifier = "==26.11" },
-    { name = "warp-lang", specifier = "==1.19.0" },
-    { name = "warp-optix", specifier = "==0.3.0" },
 ]
 
 [[package]]

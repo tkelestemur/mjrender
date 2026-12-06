@@ -1,5 +1,5 @@
 [project]
-name = "robotic-renderers-warp-optix-runtime"
+name = "mjrender-warp-optix-runtime"
 version = "0.1.0"
 description = "Pinned Linux/CUDA runtime for MuJoCo Warp with OptiX traversal"
 requires-python = ">=3.12,<3.13"

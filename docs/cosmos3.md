@@ -14,10 +14,10 @@ four for this preset. GPUs 0–3 are selected by default; choose a different set
 invoking the app when the desired cards have other indices:
 
 ```bash
-export ROBOTIC_RENDERERS_COSMOS_GPU_IDS=0,1,2,3
-uv run robotic-renderers cosmos setup --host render-host
-uv run robotic-renderers cosmos start --host render-host
-uv run robotic-renderers cosmos status --host render-host
+export MJRENDER_COSMOS_GPU_IDS=0,1,2,3
+uv run mjrender cosmos setup --host render-host
+uv run mjrender cosmos start --host render-host
+uv run mjrender cosmos status --host render-host
 ```
 
 The selected GPUs should share a NUMA node when the host topology allows it. The app
@@ -28,7 +28,7 @@ The API must remain loopback-only on the remote machine. Model caches live outsi
 repository. Stop the service when it is no longer needed:
 
 ```bash
-uv run robotic-renderers cosmos stop --host render-host
+uv run mjrender cosmos stop --host render-host
 ```
 
 ## Conditioning modes
@@ -36,17 +36,17 @@ uv run robotic-renderers cosmos stop --host render-host
 Generate a depth-guided 1280x720 video from a newly rendered Blender keyframe:
 
 ```bash
-uv run robotic-renderers cosmos enhance --backend blender --mode depth \
+uv run mjrender cosmos enhance --backend blender --mode depth \
   --steps 50 --output outputs/cosmos3_depth.mp4
 ```
 
 Other inputs and controls:
 
 ```bash
-uv run robotic-renderers cosmos enhance --mode i2v --input outputs/blender.png
-uv run robotic-renderers cosmos enhance --mode v2v --input outputs/blender.mp4
-uv run robotic-renderers cosmos enhance --backend opengl --mode seg
-uv run robotic-renderers cosmos enhance --backend opengl --mode depth-seg
+uv run mjrender cosmos enhance --mode i2v --input outputs/blender.png
+uv run mjrender cosmos enhance --mode v2v --input outputs/blender.mp4
+uv run mjrender cosmos enhance --backend opengl --mode seg
+uv run mjrender cosmos enhance --backend opengl --mode depth-seg
 ```
 
 Depth is the default structural control because it retains silhouette, floor contact,

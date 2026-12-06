@@ -8,12 +8,12 @@ import os
 import subprocess
 from functools import partial
 
-from robotic_renderers.backends import mujoco_warp as warp
-from robotic_renderers.defaults import DEFAULT_RENDER_HOST
-from robotic_renderers.remote import validate_ssh_host
+from mjrender.backends import mujoco_warp as warp
+from mjrender.defaults import DEFAULT_RENDER_HOST
+from mjrender.remote import validate_ssh_host
 
 BACKEND_NAME = "warp-optix"
-DEFAULT_HOST = os.environ.get("ROBOT_RENDERING_WARP_OPTIX_HOST", DEFAULT_RENDER_HOST)
+DEFAULT_HOST = os.environ.get("MJRENDER_WARP_OPTIX_HOST", DEFAULT_RENDER_HOST)
 MUJOCO_WARP_COMMIT = "cafb631fbda1ff69ef9db0bd6c6bc57896dc889d"
 MUJOCO_WARP_SOURCE = (
     f"https://github.com/google-deepmind/mujoco_warp/archive/{MUJOCO_WARP_COMMIT}.tar.gz"

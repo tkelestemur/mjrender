@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-message: "If you use Robotic Renderers in research, please cite the software."
-title: "Robotic Renderers"
+message: "If you use mjrender in research, please cite the software."
+title: "mjrender"
 type: software
 authors:
   - family-names: "Kelestemur"
     given-names: "Tarik"
-repository-code: "https://github.com/tkelestemur/robotic_renderers"
-url: "https://github.com/tkelestemur/robotic_renderers"
+repository-code: "https://github.com/tkelestemur/mjrender"
+url: "https://github.com/tkelestemur/mjrender"
 license: "Apache-2.0"

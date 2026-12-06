@@ -13,13 +13,13 @@ provenance and create an actual OptiX context. Rendering rejects upstream fallba
 From the repository root:
 
 ```bash
-uv run robotic-renderers setup --backend warp-optix --host render-host
-uv run robotic-renderers status --backend warp-optix --host render-host
-uv run robotic-renderers still --backend warp-optix --host render-host \
+uv run mjrender setup --backend warp-optix --host render-host
+uv run mjrender status --backend warp-optix --host render-host
+uv run mjrender still --backend warp-optix --host render-host \
   --width 320 --height 180 --supersample 1 --output outputs/warp-optix.png
 ```
 
-The remote root is `~/.cache/robot_rendering_warp_optix`, separate from ordinary
+The remote root is `~/.cache/mjrender_warp_optix`, separate from ordinary
 Warp's environment. NVIDIA driver R590 or newer supporting CUDA and OptiX 9.1 is required;
 the CUDA Toolkit and OptiX SDK are not separately needed. Installation and rendering
 run on the remote Linux host, not the macOS orchestrator.

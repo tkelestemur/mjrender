@@ -154,7 +154,7 @@ def _extract_geoms(model, geom_ids: list[int]) -> list[dict[str, object]]:
 
 
 def _extract_frames(model, data, camera_id: int, geom_ids: list[int], times: list[float]):
-    from robotic_renderers.scene import set_scene_time
+    from mjrender.scene import set_scene_time
 
     frames = []
     for frame_index, time_s in enumerate(times, start=1):
@@ -284,7 +284,7 @@ def prepare_scene_bundle(
     import mujoco
     import numpy as np
 
-    from robotic_renderers.scene import CAMERA_NAME, create_model_and_data, set_scene_time
+    from mjrender.scene import CAMERA_NAME, create_model_and_data, set_scene_time
 
     destination = Path(destination).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)

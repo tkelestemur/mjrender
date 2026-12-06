@@ -16,7 +16,7 @@ import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from robotic_renderers.defaults import (
+from mjrender.defaults import (
     DEFAULT_HEIGHT,
     DEFAULT_PATH_TRACING_SAMPLES,
     DEFAULT_RECORDING_DURATION,
@@ -25,9 +25,9 @@ from robotic_renderers.defaults import (
     DEFAULT_WIDTH,
     cache_directory,
 )
-from robotic_renderers.media import atomic_output_path, write_video
-from robotic_renderers.processes import terminate_and_reap, wait_fail_fast
-from robotic_renderers.registry import backend_names, backend_spec, backend_titles, load_backend
+from mjrender.media import atomic_output_path, write_video
+from mjrender.processes import terminate_and_reap, wait_fail_fast
+from mjrender.registry import backend_names, backend_spec, backend_titles, load_backend
 
 BACKEND_ORDER = backend_names()
 BACKEND_TITLES = backend_titles()
@@ -100,7 +100,7 @@ def tiled_frames(
 ) -> Iterable[np.ndarray]:
     import warp as wp
 
-    from robotic_renderers.pixels import compose_tile, read_rgb, rgb_buffer, rgb_host_buffer
+    from mjrender.pixels import compose_tile, read_rgb, rgb_buffer, rgb_host_buffer
 
     readers = {
         backend: imageio.get_reader(Path(video_paths[backend]).expanduser().resolve())
@@ -258,7 +258,7 @@ def compose_tiled_video(
     _validate_component_videos(video_paths, frame_count, fps, tile_width, tile_height)
     columns = math.ceil(math.sqrt(len(BACKEND_ORDER)))
     rows = math.ceil(len(BACKEND_ORDER) / columns)
-    from robotic_renderers.pixels import pixel_device
+    from mjrender.pixels import pixel_device
 
     device = pixel_device()
     if device.is_cuda:
@@ -349,7 +349,7 @@ def _backend_command(
     command = [
         sys.executable,
         "-m",
-        "robotic_renderers",
+        "mjrender",
         "record",
         "--backend",
         backend,

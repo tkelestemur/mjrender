@@ -3,18 +3,18 @@
 Benchmarks separate rendering from video encoding and SSH artifact transfer:
 
 ```bash
-uv run robotic-renderers benchmark --backend opengl --frames 30
-uv run robotic-renderers benchmark --backend warp --frames 30
-uv run robotic-renderers benchmark --backend mitsuba --host render-host \
+uv run mjrender benchmark --backend opengl --frames 30
+uv run mjrender benchmark --backend warp --frames 30
+uv run mjrender benchmark --backend mitsuba --host render-host \
   --frames 30 --samples 32
-uv run robotic-renderers benchmark --backend all --host render-host \
+uv run mjrender benchmark --backend all --host render-host \
   --frames 3 --samples 32 --output outputs/benchmark.json
 ```
 
 The multi-GPU scaling harness runs the same 1280x720 scene:
 
 ```bash
-uv run robotic-renderers-throughput --host render-host
+uv run mjrender-throughput --host render-host
 ```
 
 ## Measurement contract

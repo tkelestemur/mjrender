@@ -1,6 +1,6 @@
 # Third-party software and assets
 
-Robotic Renderers is licensed under Apache-2.0. That license does not replace the
+`mjrender` is licensed under Apache-2.0. That license does not replace the
 licenses of the dependencies, applications, models, or assets described below. Review
 the upstream terms before redistributing a built environment or publishing generated
 material.
@@ -47,7 +47,7 @@ this repository.
 ### Blender
 
 [Blender](https://www.blender.org/about/license/) is an external application licensed
-under GPL-3.0-or-later. Robotic Renderers launches Blender as an isolated process and
+under GPL-3.0-or-later. `mjrender` launches Blender as an isolated process and
 does not vendor Blender or a `bpy` wheel.
 
 ### NVIDIA warp-optix

@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from robotic_renderers.backends import mujoco_warp as render_mujoco_warp
-from robotic_renderers.workflows import cosmos3 as render_cosmos3
+from mjrender.backends import mujoco_warp as render_mujoco_warp
+from mjrender.workflows import cosmos3 as render_cosmos3
 
 
 def test_warp_status_reports_local_cuda_instead_of_always_cpu(monkeypatch):
@@ -43,10 +43,10 @@ def _minimal_warp_source(root: Path) -> None:
         (runtime / "pyproject.toml").write_text(f"[project]\nname='{name}-runtime'\n")
         (runtime / "uv.lock").write_text("version = 1\n")
         (runtime / "README.md").write_text("# Warp runtime\n")
-    backend = root / "src" / "robotic_renderers" / "backends"
+    backend = root / "src" / "mjrender" / "backends"
     backend.mkdir(parents=True)
-    (root / "src" / "robotic_renderers" / "__init__.py").write_text("")
-    (root / "src" / "robotic_renderers" / "scene.py").write_text("# scene.py\n")
+    (root / "src" / "mjrender" / "__init__.py").write_text("")
+    (root / "src" / "mjrender" / "scene.py").write_text("# scene.py\n")
     (backend / "mujoco_warp.py").write_text("# mujoco_warp.py\n")
 
 
@@ -67,10 +67,10 @@ def test_warp_bundle_stages_only_explicit_safe_sources(tmp_path: Path, ray_backe
     root = tmp_path / "repository"
     root.mkdir()
     _minimal_warp_source(root)
-    (root / "src" / "robotic_renderers" / ".env").write_text("TOKEN=secret\n")
-    (root / "src" / "robotic_renderers" / "signing.key").write_text("secret\n")
-    (root / "src" / "robotic_renderers" / "__pycache__").mkdir()
-    (root / "src" / "robotic_renderers" / "__pycache__" / "module.pyc").write_bytes(b"x")
+    (root / "src" / "mjrender" / ".env").write_text("TOKEN=secret\n")
+    (root / "src" / "mjrender" / "signing.key").write_text("secret\n")
+    (root / "src" / "mjrender" / "__pycache__").mkdir()
+    (root / "src" / "mjrender" / "__pycache__" / "module.pyc").write_bytes(b"x")
     (root / "runtime" / "other").mkdir()
     (root / "runtime" / "other" / "unrelated.toml").write_text("[runtime]\n")
     (root / "third_party" / "fr3").mkdir(parents=True)
@@ -84,8 +84,8 @@ def test_warp_bundle_stages_only_explicit_safe_sources(tmp_path: Path, ray_backe
     entries = render_mujoco_warp._stage_remote_bundle(staged, root, ray_backend)
     relative_entries = {path.as_posix() for path in entries}
 
-    assert "src/robotic_renderers/backends/mujoco_warp.py" in relative_entries
-    assert "src/robotic_renderers/__init__.py" in relative_entries
+    assert "src/mjrender/backends/mujoco_warp.py" in relative_entries
+    assert "src/mjrender/__init__.py" in relative_entries
     assert f"runtime/{runtime}/pyproject.toml" in relative_entries
     assert f"runtime/{runtime}/uv.lock" in relative_entries
     assert f"runtime/{runtime}/README.md" in relative_entries
@@ -95,8 +95,8 @@ def test_warp_bundle_stages_only_explicit_safe_sources(tmp_path: Path, ray_backe
     assert "pyproject.toml" not in relative_entries
     assert "uv.lock" not in relative_entries
     assert "runtime/other/unrelated.toml" not in relative_entries
-    assert not (staged / "src" / "robotic_renderers" / ".env").exists()
-    assert not (staged / "src" / "robotic_renderers" / "signing.key").exists()
+    assert not (staged / "src" / "mjrender" / ".env").exists()
+    assert not (staged / "src" / "mjrender" / "signing.key").exists()
     assert not (staged / "outputs").exists()
     assert not (staged / "notes.txt").exists()
     assert not (staged / "credentials.json").exists()
@@ -105,7 +105,7 @@ def test_warp_bundle_stages_only_explicit_safe_sources(tmp_path: Path, ray_backe
 def test_warp_bundle_fingerprint_changes_with_source(tmp_path: Path):
     _minimal_warp_source(tmp_path)
     first = render_mujoco_warp._remote_bundle_fingerprint(tmp_path)
-    (tmp_path / "src" / "robotic_renderers" / "scene.py").write_text(
+    (tmp_path / "src" / "mjrender" / "scene.py").write_text(
         "# changed scene with a different size\n"
     )
 
@@ -117,8 +117,8 @@ def test_warp_worker_runs_from_isolated_remote_source():
         ["still", "--output", ".jobs/example/frame.png"]
     )
 
-    assert "$HOME/.cache/robot_rendering/.venv/bin/python" in command
-    assert "-m robotic_renderers.backends.mujoco_warp __worker" in command
+    assert "$HOME/.cache/mjrender/.venv/bin/python" in command
+    assert "-m mjrender.backends.mujoco_warp __worker" in command
     assert 'cd "$root"' in command
     assert 'PYTHONPATH="$project/src"' in command
 

@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from robotic_renderers import defaults
-from robotic_renderers.backends import blender
+from mjrender import defaults
+from mjrender.backends import blender
 
 
 def _patch_job(monkeypatch, job: Path) -> None:
@@ -149,7 +149,7 @@ def test_finite_live_view_terminates_reaps_and_cleans_job(tmp_path: Path, monkey
         state["return_code"] = -15
         return {"blender": -15}
 
-    monkeypatch.setattr("robotic_renderers.processes.terminate_and_reap", terminate)
+    monkeypatch.setattr("mjrender.processes.terminate_and_reap", terminate)
 
     result = blender.render_live(width=16, height=9, fps=1, duration=0.01)
 

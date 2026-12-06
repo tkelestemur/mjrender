@@ -9,6 +9,25 @@ supported-markers = [
 ]
 
 [[package]]
+name = "mjrender-ovrtx-runtime"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "numpy", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "ovrtx", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "ovstage", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "warp-lang", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = "==2.5.4" },
+    { name = "ovrtx", specifier = "==0.7.0.1794596436" },
+    { name = "ovstage", specifier = "==0.4.0.1794520352" },
+    { name = "warp-lang", specifier = "==1.19.0" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.5.4"
 source = { registry = "https://pypi.org/simple" }
@@ -30,25 +49,6 @@ version = "0.4.0.1794520352"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/19/26/add7902c6f0d78358a736d4cd993cb1cfb6e5e627d0b4c3c9d90b14e8192/ovstage-0.4.0.1794520352-py3-none-manylinux_2_35_x86_64.whl", hash = "sha256:7473a79763af4f8fe8dc70cbd4d99468d822a8f96a0c58891c25801390958f0a", size = 62435549, upload-time = "2026-11-13T07:22:03.287Z" },
-]
-
-[[package]]
-name = "robotic-renderers-ovrtx-runtime"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "numpy", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "ovrtx", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "ovstage", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "warp-lang", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "numpy", specifier = "==2.5.4" },
-    { name = "ovrtx", specifier = "==0.7.0.1794596436" },
-    { name = "ovstage", specifier = "==0.4.0.1794520352" },
-    { name = "warp-lang", specifier = "==1.19.0" },
 ]
 
 [[package]]

@@ -4,10 +4,10 @@ import imageio.v2 as imageio
 import numpy as np
 import pytest
 
-from robotic_renderers import cli as main
-from robotic_renderers.media import write_video
-from robotic_renderers.workflows import tiled as render_tiled
-from robotic_renderers.workflows.tiled import (
+from mjrender import cli as main
+from mjrender.media import write_video
+from mjrender.workflows import tiled as render_tiled
+from mjrender.workflows.tiled import (
     BACKEND_ORDER,
     BACKEND_TITLES,
     _backend_command,
@@ -153,9 +153,7 @@ def test_tiled_worker_commands_route_mode_only_to_ovrtx(tmp_path: Path):
         for backend, command in commands.items()
         if backend != "ovrtx"
     )
-    assert all(
-        command[1:4] == ["-m", "robotic_renderers", "record"] for command in commands.values()
-    )
+    assert all(command[1:4] == ["-m", "mjrender", "record"] for command in commands.values())
 
 
 def test_tiled_local_warp_command_does_not_pass_an_ignored_host(tmp_path: Path):
@@ -227,7 +225,7 @@ def test_concurrent_workers_use_cache_and_inherit_callers_working_directory(
     assert (cache / "tiled").is_dir()
     assert len(popen_calls) == len(BACKEND_ORDER)
     assert all("cwd" not in kwargs for _, kwargs in popen_calls)
-    assert all(command[1:4] == ["-m", "robotic_renderers", "record"] for command, _ in popen_calls)
+    assert all(command[1:4] == ["-m", "mjrender", "record"] for command, _ in popen_calls)
 
 
 def test_tiled_compositor_rejects_mismatched_frame_rate(tmp_path: Path):

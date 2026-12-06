@@ -26,17 +26,17 @@ import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 
-from robotic_renderers.defaults import DEFAULT_RENDER_HOST
-from robotic_renderers.registry import backend_names
-from robotic_renderers.remote import ssh_command, validate_ssh_host
+from mjrender.defaults import DEFAULT_RENDER_HOST
+from mjrender.registry import backend_names
+from mjrender.remote import ssh_command, validate_ssh_host
 
 ROOT = Path.cwd().resolve()
-REMOTE_ROOT = ".cache/robot_rendering"
-OPTIX_REMOTE_ROOT = ".cache/robot_rendering_warp_optix"
-OVRTX_REMOTE_ROOT = "code/robot_rendering_ovrtx"
-MITSUBA_REMOTE_ROOT = "code/robot_rendering_mitsuba"
-THROUGHPUT_MODULE = "robotic_renderers.benchmarks.throughput"
-RESULT_MAGIC = "ROBOT_RENDERING_FPS_RESULT="
+REMOTE_ROOT = ".cache/mjrender"
+OPTIX_REMOTE_ROOT = ".cache/mjrender_warp_optix"
+OVRTX_REMOTE_ROOT = "code/mjrender_ovrtx"
+MITSUBA_REMOTE_ROOT = "code/mjrender_mitsuba"
+THROUGHPUT_MODULE = "mjrender.benchmarks.throughput"
+RESULT_MAGIC = "MJRENDER_FPS_RESULT="
 BLENDER_VERSION = "5.3.0"
 BLENDER_ARCHIVE = f"blender-{BLENDER_VERSION}-linux-x64.tar.xz"
 BLENDER_URL = "https://mirror.blender.org/release/Blender5.3/" + BLENDER_ARCHIVE
@@ -186,7 +186,7 @@ fi
 
 
 def setup_remote(host: str, *, include_optix: bool = True) -> dict[str, object]:
-    from robotic_renderers.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
+    from mjrender.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
 
     host = validate_ssh_host(host)
     warp_result = mujoco_warp.setup_remote(host, force=True)
@@ -252,7 +252,7 @@ def _opengl_process(
         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu)
         import numpy as np
 
-        from robotic_renderers.backends import mujoco_opengl as backend
+        from mjrender.backends import mujoco_opengl as backend
 
         context = backend.create_renderer(width, height)
         try:
@@ -404,8 +404,8 @@ def _create_warp_context(width: int, height: int, batch: int, ray_backend: str =
     import numpy as np
     import warp as wp
 
-    from robotic_renderers.backends.mujoco_warp import _check_ray_backend, _ray_backend_options
-    from robotic_renderers.scene import create_model_and_data
+    from mjrender.backends.mujoco_warp import _check_ray_backend, _ray_backend_options
+    from mjrender.scene import create_model_and_data
 
     wp.init()
     wp.set_device("cuda:0")
@@ -452,9 +452,9 @@ def _create_warp_context(width: int, height: int, batch: int, ray_backend: str =
 
 
 def _warp_render(context: dict[str, object], time_s: float) -> None:
-    from robotic_renderers.backends.mujoco_warp import WARP_EXPOSURE_SCALE
-    from robotic_renderers.pixels import packed_rgb
-    from robotic_renderers.scene import set_scene_time
+    from mjrender.backends.mujoco_warp import WARP_EXPOSURE_SCALE
+    from mjrender.pixels import packed_rgb
+    from mjrender.scene import set_scene_time
 
     np = context["np"]
     mjw = context["mjw"]
@@ -609,7 +609,7 @@ def _blender_worker(arguments: list[str]) -> int:
 
     import bpy
 
-    from robotic_renderers.backends import blender
+    from mjrender.backends import blender
 
     manifest = blender._worker_build_scene(Path(args.manifest).resolve(), args.samples, live=False)
     frames = [frame["frame"] for frame in manifest["frames"]]
@@ -634,8 +634,8 @@ def _blender_worker(arguments: list[str]) -> int:
         "seconds": seconds,
         "frame_seconds": frame_seconds,
         "frames": args.frames,
-        "device": bpy.context.scene.get("robot_rendering_cycles_device", "unknown"),
-        "devices": list(bpy.context.scene.get("robot_rendering_cycles_devices", ["unknown"])),
+        "device": bpy.context.scene.get("mjrender_cycles_device", "unknown"),
+        "devices": list(bpy.context.scene.get("mjrender_cycles_devices", ["unknown"])),
         "result_size": [
             bpy.context.scene.render.resolution_x,
             bpy.context.scene.render.resolution_y,
@@ -903,7 +903,7 @@ def Scope "Render" {{
 def _map_ovrtx_product(product, render_product: str) -> tuple[list[list[int]], int]:
     import numpy as np
 
-    from robotic_renderers.backends.ovrtx import _map_rgb
+    from mjrender.backends.ovrtx import _map_rgb
 
     shapes = []
     checksum = 0
@@ -1074,7 +1074,7 @@ def _mitsuba_process(
         import drjit as dr
         import numpy as np
 
-        from robotic_renderers.backends import mitsuba as backend
+        from mjrender.backends import mitsuba as backend
 
         mi = backend._worker_import_mitsuba()
         runtime = backend._worker_build_scene(mi, bundle_path)
@@ -1229,9 +1229,9 @@ def _prepare_bundles(
     fps: int,
     samples: int,
 ) -> dict[str, object]:
-    from robotic_renderers.backends.blender import prepare_blender_bundle
-    from robotic_renderers.backends.mitsuba import prepare_mitsuba_bundle
-    from robotic_renderers.backends.ovrtx import prepare_ovrtx_bundle
+    from mjrender.backends.blender import prepare_blender_bundle
+    from mjrender.backends.mitsuba import prepare_mitsuba_bundle
+    from mjrender.backends.ovrtx import prepare_ovrtx_bundle
 
     destination = _validated_benchmark_destination(destination)
     shutil.rmtree(destination, ignore_errors=True)

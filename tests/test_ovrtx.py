@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 from pxr import Sdf
 
-from robotic_renderers import cli as main
-from robotic_renderers import defaults, scene_bundle
-from robotic_renderers.backends import ovrtx as render_ovrtx
+from mjrender import cli as main
+from mjrender import defaults, scene_bundle
+from mjrender.backends import ovrtx as render_ovrtx
 
 
 def test_parser_accepts_ovrtx_for_every_render_command():
@@ -634,7 +634,7 @@ def test_ovrtx_remote_command_uses_the_packaged_worker_module():
     command = render_ovrtx._remote_worker_command(".jobs/example", loop=False)
 
     assert "PYTHONPATH=" in command
-    assert "-m robotic_renderers.backends.ovrtx __worker" in command
+    assert "-m mjrender.backends.ovrtx __worker" in command
 
 
 def test_ovrtx_rejects_oversized_aov_payload_before_allocating(monkeypatch):

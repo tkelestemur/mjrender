@@ -1,6 +1,6 @@
 # Backend parity
 
-The canonical scene is assembled in `robotic_renderers.scene`. Renderer differences
+The canonical scene is assembled in `mjrender.scene`. Renderer differences
 should reflect quality and transport, not different inputs.
 
 ## Shared scene

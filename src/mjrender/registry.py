@@ -6,42 +6,42 @@ import importlib
 
 _BACKENDS = {
     "opengl": {
-        "module": "robotic_renderers.backends.mujoco_opengl",
+        "module": "mjrender.backends.mujoco_opengl",
         "title": "MuJoCo OpenGL",
         "remote": False,
         "samples": False,
         "aovs": False,
     },
     "warp": {
-        "module": "robotic_renderers.backends.mujoco_warp",
+        "module": "mjrender.backends.mujoco_warp",
         "title": "MuJoCo Warp",
         "remote": "optional",
         "samples": False,
         "aovs": False,
     },
     "warp-optix": {
-        "module": "robotic_renderers.backends.mujoco_warp_optix",
+        "module": "mjrender.backends.mujoco_warp_optix",
         "title": "MuJoCo Warp + OptiX",
         "remote": True,
         "samples": False,
         "aovs": False,
     },
     "blender": {
-        "module": "robotic_renderers.backends.blender",
+        "module": "mjrender.backends.blender",
         "title": "Blender Cycles",
         "remote": False,
         "samples": True,
         "aovs": False,
     },
     "ovrtx": {
-        "module": "robotic_renderers.backends.ovrtx",
+        "module": "mjrender.backends.ovrtx",
         "title": "NVIDIA ovrtx",
         "remote": True,
         "samples": True,
         "aovs": True,
     },
     "mitsuba": {
-        "module": "robotic_renderers.backends.mitsuba",
+        "module": "mjrender.backends.mitsuba",
         "title": "Mitsuba 3",
         "remote": True,
         "samples": True,

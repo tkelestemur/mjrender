@@ -25,17 +25,17 @@ from pathlib import Path
 
 import numpy as np
 
-from robotic_renderers.defaults import DEFAULT_RENDER_HOST
-from robotic_renderers.geometry import (
+from mjrender.defaults import DEFAULT_RENDER_HOST
+from mjrender.geometry import (
     geom_mesh as _shared_geom_mesh,
 )
-from robotic_renderers.geometry import (
+from mjrender.geometry import (
     surface_normals as _surface_normals,
 )
-from robotic_renderers.geometry import (
+from mjrender.geometry import (
     write_gradient_sky,
 )
-from robotic_renderers.remote import (
+from mjrender.remote import (
     REMOTE_PACKAGE_EXCLUDES,
     UV_DISCOVERY_SCRIPT,
     rsync_command,
@@ -45,18 +45,18 @@ from robotic_renderers.remote import (
     worker_cleanup_script,
     write_pid_identity,
 )
-from robotic_renderers.remote import (
+from mjrender.remote import (
     read_exact as _read_exact,
 )
 
 BACKEND_NAME = "mitsuba"
 MITSUBA_VERSION = "3.9.1"
-DEFAULT_HOST = os.environ.get("ROBOT_RENDERING_MITSUBA_HOST", DEFAULT_RENDER_HOST)
+DEFAULT_HOST = os.environ.get("MJRENDER_MITSUBA_HOST", DEFAULT_RENDER_HOST)
 PACKAGE_SOURCE = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = PACKAGE_SOURCE.parents[1]
-REMOTE_ROOT = "code/robot_rendering_mitsuba"
-STREAM_MAGIC = b"ROBOT_RENDERING_MITSUBA_RGB_STREAM_V1\n"
-STREAM_ERROR = b"ROBOT_RENDERING_MITSUBA_ERROR_V1\n"
+REMOTE_ROOT = "code/mjrender_mitsuba"
+STREAM_MAGIC = b"MJRENDER_MITSUBA_RGB_STREAM_V1\n"
+STREAM_ERROR = b"MJRENDER_MITSUBA_ERROR_V1\n"
 MAX_HANDSHAKE_BYTES = 4096
 MAX_ERROR_BYTES = 16 * 1024 * 1024
 MITSUBA_LIGHT_INTENSITY_SCALE = {
@@ -67,7 +67,7 @@ MITSUBA_LIGHT_INTENSITY_SCALE = {
 
 
 def _job_root() -> Path:
-    from robotic_renderers.defaults import cache_directory
+    from mjrender.defaults import cache_directory
 
     root = cache_directory() / "jobs" / BACKEND_NAME
     root.mkdir(parents=True, exist_ok=True)
@@ -117,7 +117,7 @@ def backend_status(host: str = DEFAULT_HOST) -> dict[str, object]:
                 f'root="$HOME/{REMOTE_ROOT}"; '
                 'test -x "$root/.venv/bin/python" || exit 4; '
                 'test -f "$root/runtime/uv.lock" || exit 5; '
-                'test -f "$root/source/robotic_renderers/backends/mitsuba.py" || exit 6; '
+                'test -f "$root/source/mjrender/backends/mitsuba.py" || exit 6; '
                 'cd "$root"; PYTHONPATH="$root/source" '
                 "CUDA_VISIBLE_DEVICES=0 MI_DEFAULT_VARIANT=cuda_ad_rgb "
                 f'"$root/.venv/bin/python" -c {shlex.quote(probe_code)}',
@@ -165,7 +165,7 @@ root="$HOME/{REMOTE_ROOT}"
 incoming="$root/.uploads/{upload_id}"
 test -f "$incoming/runtime/pyproject.toml"
 test -f "$incoming/runtime/uv.lock"
-test -f "$incoming/source/robotic_renderers/backends/mitsuba.py"
+test -f "$incoming/source/mjrender/backends/mitsuba.py"
 install -d -m 700 "$root"
 exec 9>"$root/setup.lock"
 chmod 600 "$root/setup.lock"
@@ -215,14 +215,14 @@ def setup_remote(host: str = DEFAULT_HOST, force: bool = False) -> dict[str, obj
     run_ssh(
         host,
         f'umask 077; install -d -m 700 "$HOME/{REMOTE_ROOT}/.uploads/{upload_id}/source/'
-        'robotic_renderers" '
+        'mjrender" '
         f'"$HOME/{REMOTE_ROOT}/.uploads/{upload_id}/runtime"',
     )
     try:
         _run(
             rsync_command(
                 f"{PACKAGE_SOURCE}/",
-                rsync_remote(host, f"{remote_upload}/source/robotic_renderers/"),
+                rsync_remote(host, f"{remote_upload}/source/mjrender/"),
                 delete=True,
                 excludes=REMOTE_PACKAGE_EXCLUDES,
             )
@@ -327,8 +327,8 @@ def prepare_mitsuba_bundle(
     samples: int = 256,
 ) -> Path:
     """Translate canonical compiled geometry and animation into a portable bundle."""
-    from robotic_renderers.scene import create_model_and_data
-    from robotic_renderers.scene_bundle import prepare_scene_bundle
+    from mjrender.scene import create_model_and_data
+    from mjrender.scene_bundle import prepare_scene_bundle
 
     destination = Path(destination).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -442,7 +442,7 @@ def _terminate_remote_job_workers(host: str, remote_job: str) -> None:
     command = worker_cleanup_script(
         REMOTE_ROOT,
         remote_job,
-        "robotic_renderers.backends.mitsuba",
+        "mjrender.backends.mitsuba",
         "worker*.pid",
     )
     with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -514,7 +514,7 @@ def _remote_stream_command(remote_job: str, loop: bool) -> str:
     arguments = [
         ".venv/bin/python",
         "-m",
-        "robotic_renderers.backends.mitsuba",
+        "mjrender.backends.mitsuba",
         "__worker",
         "--mode",
         "stream",
@@ -648,7 +648,7 @@ def _batch_worker_command(
     arguments = [
         ".venv/bin/python",
         "-m",
-        "robotic_renderers.backends.mitsuba",
+        "mjrender.backends.mitsuba",
         "__worker",
         "--mode",
         "batch",
@@ -758,7 +758,7 @@ def render_still(
     samples: int = 256,
     host: str = DEFAULT_HOST,
 ) -> dict[str, object]:
-    from robotic_renderers.media import image_digest, write_png
+    from mjrender.media import image_digest, write_png
 
     started = time.perf_counter()
     image = render_frame(width, height, time_s, samples, host)
@@ -783,8 +783,8 @@ def render_live(
     samples: int = 64,
     host: str = DEFAULT_HOST,
 ) -> dict[str, object]:
-    from robotic_renderers.media import display_frames
-    from robotic_renderers.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
+    from mjrender.media import display_frames
+    from mjrender.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
 
     source_duration = duration if duration is not None else CAMERA_SEQUENCE_DURATION
     times = list(trajectory_times(source_duration, fps))
@@ -810,8 +810,8 @@ def record_video(
 ) -> dict[str, object]:
     from PIL import Image
 
-    from robotic_renderers.media import write_video
-    from robotic_renderers.scene import trajectory_times
+    from mjrender.media import write_video
+    from mjrender.scene import trajectory_times
 
     setup_remote(host)
     output = Path(output_path).expanduser().resolve()
@@ -883,7 +883,7 @@ def _benchmark_worker_command(
     arguments = [
         ".venv/bin/python",
         "-m",
-        "robotic_renderers.backends.mitsuba",
+        "mjrender.backends.mitsuba",
         "__worker",
         "--mode",
         "benchmark",
@@ -919,7 +919,7 @@ def benchmark(
     workers: int | None = None,
 ) -> dict[str, object]:
     """Measure persistent CUDA throughput after per-worker JIT warmup."""
-    from robotic_renderers.scene import trajectory_times
+    from mjrender.scene import trajectory_times
 
     if frame_count < 1:
         raise ValueError("frame_count must be at least 1")
@@ -1202,7 +1202,7 @@ def _worker_apply_frame(mi, runtime, index: int) -> None:
 def _worker_tonemap(image, exposure: float) -> np.ndarray:
     import warp as wp
 
-    from robotic_renderers.pixels import filmic_rgb, rgb_buffer
+    from mjrender.pixels import filmic_rgb, rgb_buffer
 
     # DLPack shares the CUDA tensor, including stream ordering, without float readback.
     source = wp.from_dlpack(image)
@@ -1382,4 +1382,4 @@ def _worker_main(arguments: list[str]) -> int:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "__worker":
         raise SystemExit(_worker_main(sys.argv[2:]))
-    raise SystemExit("Use `robotic-renderers`; __worker is reserved for the SSH runner.")
+    raise SystemExit("Use `mjrender`; __worker is reserved for the SSH runner.")

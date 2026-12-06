@@ -10,12 +10,12 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from robotic_renderers import cli
-from robotic_renderers.backends import mujoco_warp as warp
-from robotic_renderers.backends import mujoco_warp_optix as optix
-from robotic_renderers.benchmarks import throughput
-from robotic_renderers.scene import create_model_and_data, set_scene_time
-from robotic_renderers.workflows import cosmos3
+from mjrender import cli
+from mjrender.backends import mujoco_warp as warp
+from mjrender.backends import mujoco_warp_optix as optix
+from mjrender.benchmarks import throughput
+from mjrender.scene import create_model_and_data, set_scene_time
+from mjrender.workflows import cosmos3
 
 
 def test_optix_runtime_pins_source_revision_and_wheel():
@@ -172,7 +172,7 @@ def test_remote_optix_jobs_use_isolated_transport(monkeypatch, tmp_path, mode):
         assert cleanup.call_args.kwargs["ray_backend"] == "optix"
     command = warp._remote_shell_command(run.call_args.args[1], "optix")
     assert "--ray-backend optix" in command
-    assert "$HOME/.cache/robot_rendering_warp_optix/.venv/bin/python" in command
+    assert "$HOME/.cache/mjrender_warp_optix/.venv/bin/python" in command
 
 
 def test_setup_cache_is_separate_for_warp_and_optix(monkeypatch):
@@ -189,7 +189,7 @@ def test_setup_cache_is_separate_for_warp_and_optix(monkeypatch):
     assert warp.setup_remote("render-host")["cached"] is True
     assert probe.call_count == 1
     script = warp._remote_sync_script("source.upload-test", "optix")
-    assert 'root="$HOME/.cache/robot_rendering_warp_optix"' in script
+    assert 'root="$HOME/.cache/mjrender_warp_optix"' in script
     assert 'runtime="$incoming/runtime/warp-optix"' in script
     assert "--frozen --no-dev" in script
 
@@ -230,7 +230,7 @@ def test_throughput_sweeps_use_separate_warp_runtimes(monkeypatch):
     assert set(result["results"]) == {"warp", "warp-optix"}
     optix_commands = [command for command in commands if "--ray-backend optix" in command]
     assert len(optix_commands) == 2
-    assert all('cd "$HOME/.cache/robot_rendering_warp_optix"' in cmd for cmd in optix_commands)
+    assert all('cd "$HOME/.cache/mjrender_warp_optix"' in cmd for cmd in optix_commands)
     warp_commands = [command for command in commands if "--ray-backend warp" in command]
     assert len(warp_commands) == 2
-    assert all('cd "$HOME/.cache/robot_rendering"' in cmd for cmd in warp_commands)
+    assert all('cd "$HOME/.cache/mjrender"' in cmd for cmd in warp_commands)

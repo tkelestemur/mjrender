@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from robotic_renderers.remote import (
+from mjrender.remote import (
     UV_DISCOVERY_SCRIPT,
     parse_linux_process_starttime,
     read_exact,
@@ -103,9 +103,9 @@ def test_linux_stat_parser_handles_spaces_and_parentheses_in_process_name():
 
 def test_worker_cleanup_revalidates_identity_immediately_before_each_signal():
     script = worker_cleanup_script(
-        "code/robot_rendering_mitsuba",
+        "code/mjrender_mitsuba",
         ".jobs/example",
-        "robotic_renderers.backends.mitsuba",
+        "mjrender.backends.mitsuba",
         "worker*.pid",
     )
 
@@ -134,8 +134,8 @@ def test_worker_cleanup_revalidates_identity_immediately_before_each_signal():
 def test_worker_cleanup_rejects_unsafe_paths(remote_job, pid_pattern):
     with pytest.raises(ValueError, match="Unsafe"):
         worker_cleanup_script(
-            "code/robot_rendering_mitsuba",
+            "code/mjrender_mitsuba",
             remote_job,
-            "robotic_renderers.backends.mitsuba",
+            "mjrender.backends.mitsuba",
             pid_pattern,
         )

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from robotic_renderers import processes
+from mjrender import processes
 
 
 def _fake_process(return_code):

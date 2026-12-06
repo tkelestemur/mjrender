@@ -2,28 +2,29 @@
 
 ## Project scope
 
-This research prototype runs from a source checkout. Keep the code and tooling small;
-avoid adding release automation, distribution support, or application frameworks.
-It compares rendering pipelines on one deterministic Franka FR3 robot scene. Keep
-renderer inputs equivalent so that output differences reflect rendering quality and
-performance, not different geometry, animation, cameras, materials, or lighting.
+`mjrender` builds fast, zero-copy renderer integrations for the `mujoco_warp` physics
+engine and evaluates rendering pipelines on one deterministic Franka FR3 robot scene.
+Keep the code and tooling small; avoid adding release automation, distribution support,
+or application frameworks. Keep renderer inputs equivalent so that output differences
+reflect rendering quality and performance, not different geometry, animation, cameras,
+materials, or lighting.
 
-The canonical environment is assembled with MuJoCo `MjSpec` in
-`src/robotic_renderers/scene.py`. The six regular backends are MuJoCo OpenGL (`opengl`),
-MuJoCo Warp (`warp`), Warp + OptiX (`warp-optix`), Blender Cycles (`blender`), remote
-NVIDIA ovrtx (`ovrtx`), and remote Mitsuba 3 (`mitsuba`). Cosmos 3 is an optional
-generative post-process, not another renderer.
+The canonical environment is assembled with MuJoCo `MjSpec` in `src/mjrender/scene.py`.
+The six regular backends are MuJoCo OpenGL (`opengl`), MuJoCo Warp (`warp`), Warp +
+OptiX (`warp-optix`), Blender Cycles (`blender`), remote NVIDIA ovrtx (`ovrtx`), and
+remote Mitsuba 3 (`mitsuba`). Cosmos 3 is an optional generative post-process, not
+another renderer.
 
 ## Repository layout
 
-- `src/robotic_renderers/scene.py`: canonical `MjSpec` scene, materials, lights, and trajectories.
-- `src/robotic_renderers/scene_bundle.py`, `geometry.py`: renderer-neutral scene export and mesh helpers.
-- `src/robotic_renderers/registry.py`: single source of truth for backend names, modules, titles, and capabilities.
-- `src/robotic_renderers/backends/`: renderer adapters and isolated worker entry points.
-- `src/robotic_renderers/cli.py`: CLI argument parsing, validation, and command dispatch.
-- `src/robotic_renderers/workflows/`: multi-backend tiled recording (`tiled.py`) and Cosmos 3 (`cosmos3.py`).
-- `src/robotic_renderers/benchmarks/throughput.py`: multi-GPU steady-state throughput harness.
-- `src/robotic_renderers/pixels.py`, `media.py`, `remote.py`, `processes.py`: device RGB kernels, encoding/display, SSH/rsync/cleanup, and subprocess supervision.
+- `src/mjrender/scene.py`: canonical `MjSpec` scene, materials, lights, and trajectories.
+- `src/mjrender/scene_bundle.py`, `geometry.py`: renderer-neutral scene export and mesh helpers.
+- `src/mjrender/registry.py`: single source of truth for backend names, modules, titles, and capabilities.
+- `src/mjrender/backends/`: renderer adapters and isolated worker entry points.
+- `src/mjrender/cli.py`: CLI argument parsing, validation, and command dispatch.
+- `src/mjrender/workflows/`: multi-backend tiled recording (`tiled.py`) and Cosmos 3 (`cosmos3.py`).
+- `src/mjrender/benchmarks/throughput.py`: multi-GPU steady-state throughput harness.
+- `src/mjrender/pixels.py`, `media.py`, `remote.py`, `processes.py`: device RGB kernels, encoding/display, SSH/rsync/cleanup, and subprocess supervision.
 - `runtime/`: frozen Linux worker environments (`warp`, `warp-optix`, `mitsuba`, `ovrtx`) and `cosmos/manifest.toml`.
 - `docs/`: detailed notes on backend parity, benchmarking, and Cosmos 3.
 - `tests/`: unit and marked `integration`, `gpu`, and `remote` pytest suites.
@@ -36,7 +37,7 @@ generative post-process, not another renderer.
 - Keep shared dependency versions aligned between root `uv.lock` and `runtime/*/uv.lock`,
   and keep version constants in `mitsuba.py`, `ovrtx.py`, and `cosmos3.py` in sync with
   their runtime pins (enforced by `tests/test_dependencies.py`).
-- Blender is an external application and runs the `robotic_renderers.backends.blender`
+- Blender is an external application and runs the `mjrender.backends.blender`
   worker with its bundled, version-matched Python API. Do not install a mismatched `bpy`
   wheel into the uv environment.
 - Linux CUDA/RTX rendering, remote benchmarks, and Cosmos 3 use a configurable SSH host.
@@ -48,17 +49,17 @@ generative post-process, not another renderer.
 
 - Prefer small module-level functions. Do not introduce application classes or other
   object-oriented abstractions.
-- Treat `src/robotic_renderers/scene.py` as the source of truth for robot pose, props,
+- Treat `src/mjrender/scene.py` as the source of truth for robot pose, props,
   materials, lighting, floor scale, camera intrinsics, and orbit trajectory.
 - Keep the default output at 1280x720 unless a caller explicitly overrides it, and
   preserve the close, two-orbit camera trajectory for recorded videos.
-- Keep `src/robotic_renderers/registry.py` as the single registry for backend metadata.
+- Keep `src/mjrender/registry.py` as the single registry for backend metadata.
 - Backend adapters should expose the same functional surface where applicable:
   `backend_status`, `render_frame`, `render_still`, `render_live`, `record_video`, and
   `benchmark`.
-- Keep CLI parsing and dispatch in `src/robotic_renderers/cli.py`, multi-backend and
-  generative workflows in `src/robotic_renderers/workflows/`, and backend-specific
-  implementation in `src/robotic_renderers/backends/`.
+- Keep CLI parsing and dispatch in `src/mjrender/cli.py`, multi-backend and
+  generative workflows in `src/mjrender/workflows/`, and backend-specific
+  implementation in `src/mjrender/backends/`.
 - Keep Blender subprocesses and remote renderer workers isolated. Do not move Blender
   rendering into the uv interpreter.
 - Fail explicitly rather than silently falling back: `warp-optix` must reject fallback to

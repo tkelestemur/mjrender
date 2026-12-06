@@ -24,35 +24,35 @@ import mujoco_warp as mjw
 import numpy as np
 import warp as wp
 
-from robotic_renderers.defaults import (
+from mjrender.defaults import (
     DEFAULT_HEIGHT,
     DEFAULT_RECORDING_DURATION,
     DEFAULT_RENDER_HOST,
     DEFAULT_VIDEO_FPS,
     DEFAULT_WIDTH,
 )
-from robotic_renderers.media import (
+from mjrender.media import (
     atomic_output_path,
     display_frames,
     image_digest,
     write_png,
     write_video,
 )
-from robotic_renderers.pixels import packed_rgb, read_rgb, rgb_host_buffer
-from robotic_renderers.processes import terminate_and_reap
-from robotic_renderers.remote import (
+from mjrender.pixels import packed_rgb, read_rgb, rgb_host_buffer
+from mjrender.processes import terminate_and_reap
+from mjrender.remote import (
     UV_DISCOVERY_SCRIPT,
     read_exact,
     validate_ssh_host,
 )
-from robotic_renderers.scene import create_model_and_data, set_scene_time, trajectory_times
+from mjrender.scene import create_model_and_data, set_scene_time, trajectory_times
 
 BACKEND_NAME = "warp"
 WARP_EXPOSURE_SCALE = 0.42
-DEFAULT_HOST = os.environ.get("ROBOT_RENDERING_WARP_HOST", DEFAULT_RENDER_HOST)
-REMOTE_ROOT = ".cache/robot_rendering"
-STREAM_MAGIC = b"ROBOT_RENDERING_RGB_STREAM_V1\n"
-RESULT_MAGIC = "ROBOT_RENDERING_RESULT="
+DEFAULT_HOST = os.environ.get("MJRENDER_WARP_HOST", DEFAULT_RENDER_HOST)
+REMOTE_ROOT = ".cache/mjrender"
+STREAM_MAGIC = b"MJRENDER_RGB_STREAM_V1\n"
+RESULT_MAGIC = "MJRENDER_RESULT="
 SSH_OPTIONS = (
     "-o",
     "BatchMode=yes",
@@ -110,7 +110,7 @@ def _runtime_directory(ray_backend: str) -> Path:
 
 def _remote_root(ray_backend: str) -> str:
     if _backend_name(ray_backend) == "warp-optix":
-        return ".cache/robot_rendering_warp_optix"
+        return ".cache/mjrender_warp_optix"
     return REMOTE_ROOT
 
 
@@ -145,8 +145,8 @@ def _remote_bundle_sources(root: Path | None = None, ray_backend: str = "warp") 
     required = (
         runtime_directory / "pyproject.toml",
         runtime_directory / "uv.lock",
-        Path("src/robotic_renderers/backends/mujoco_warp.py"),
-        Path("src/robotic_renderers/scene.py"),
+        Path("src/mjrender/backends/mujoco_warp.py"),
+        Path("src/mjrender/scene.py"),
     )
     missing = [str(path) for path in required if not (root / path).is_file()]
     if missing:
@@ -213,7 +213,7 @@ def _remote_shell_command(arguments: list[str], ray_backend: str = "warp") -> st
         [
             f"{remote_root}/.venv/bin/python",
             "-m",
-            "robotic_renderers.backends.mujoco_warp",
+            "mjrender.backends.mujoco_warp",
             "__worker",
             "--ray-backend",
             ray_backend,
@@ -309,7 +309,7 @@ def setup_remote(
         )
     )
     try:
-        with tempfile.TemporaryDirectory(prefix="robot-rendering-warp-bundle-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="mjrender-warp-bundle-") as temporary:
             bundle = Path(temporary) / "source"
             _stage_remote_bundle(bundle, ray_backend=ray_backend)
             _run(
@@ -1007,7 +1007,7 @@ def _worker_stream(args: argparse.Namespace) -> None:
 def _worker_main(arguments: list[str]) -> int:
     args = _worker_parser().parse_args(arguments)
     if args.mode == "status":
-        from robotic_renderers.backends.mujoco_warp_optix import worker_status
+        from mjrender.backends.mujoco_warp_optix import worker_status
 
         print(RESULT_MAGIC + json.dumps(worker_status(), sort_keys=True), flush=True)
         return 0
@@ -1057,4 +1057,4 @@ def _worker_main(arguments: list[str]) -> int:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "__worker":
         raise SystemExit(_worker_main(sys.argv[2:]))
-    raise SystemExit("Use `robotic-renderers`; __worker is reserved for the SSH runner.")
+    raise SystemExit("Use `mjrender`; __worker is reserved for the SSH runner.")

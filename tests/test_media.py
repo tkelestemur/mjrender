@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from robotic_renderers.media import ensure_rgb8, resize_rgb, write_png, write_video
+from mjrender.media import ensure_rgb8, resize_rgb, write_png, write_video
 
 
 def test_image_helpers(tmp_path: Path):

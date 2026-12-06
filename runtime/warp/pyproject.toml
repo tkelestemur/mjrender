@@ -1,7 +1,7 @@
 [project]
-name = "robotic-renderers-warp-runtime"
+name = "mjrender-warp-runtime"
 version = "0.1.0"
-description = "Pinned Linux/CUDA runtime for the robotic-renderers Warp worker"
+description = "Pinned Linux/CUDA runtime for the mjrender Warp worker"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "imageio==2.38.1",

@@ -4,7 +4,7 @@ import mujoco
 import numpy as np
 import pytest
 
-from robotic_renderers import scene
+from mjrender import scene
 
 
 def test_canonical_scene_compiles_with_expected_content():

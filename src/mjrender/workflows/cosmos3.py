@@ -21,27 +21,27 @@ import imageio.v2 as imageio
 import mujoco
 import numpy as np
 
-from robotic_renderers.backends.mujoco_opengl import (
+from mjrender.backends.mujoco_opengl import (
     close_renderer,
     create_renderer,
     enable_quality_flags,
 )
-from robotic_renderers.defaults import DEFAULT_RENDER_HOST
-from robotic_renderers.media import atomic_output_path, image_digest, write_png, write_video
-from robotic_renderers.registry import load_backend
-from robotic_renderers.remote import validate_ssh_host
-from robotic_renderers.scene import CAMERA_NAME, set_scene_time, trajectory_times
+from mjrender.defaults import DEFAULT_RENDER_HOST
+from mjrender.media import atomic_output_path, image_digest, write_png, write_video
+from mjrender.registry import load_backend
+from mjrender.remote import validate_ssh_host
+from mjrender.scene import CAMERA_NAME, set_scene_time, trajectory_times
 
 BACKEND_NAME = "cosmos3"
-DEFAULT_HOST = os.environ.get("ROBOT_RENDERING_COSMOS_HOST", DEFAULT_RENDER_HOST)
+DEFAULT_HOST = os.environ.get("MJRENDER_COSMOS_HOST", DEFAULT_RENDER_HOST)
 DEFAULT_MODEL = "nvidia/Cosmos3-Super"
 DEFAULT_MODEL_REVISION = os.environ.get(
-    "ROBOT_RENDERING_COSMOS_MODEL_REVISION",
+    "MJRENDER_COSMOS_MODEL_REVISION",
     "e0262be9d8f7586bc24c069a2aed2b665bdff266",
 )
 VLLM_VERSION = "0.32.0"
 VLLM_OMNI_COMMIT = "5917730a4b02aedb44d374173cdc1b10484ccd52"
-REMOTE_ROOT = "code/robot_rendering_cosmos3"
+REMOTE_ROOT = "code/mjrender_cosmos3"
 DEFAULT_PORT = 8091
 
 
@@ -57,7 +57,7 @@ def _parse_gpu_ids(value: str) -> tuple[int, ...]:
     return gpu_ids
 
 
-SERVER_GPU_IDS = _parse_gpu_ids(os.environ.get("ROBOTIC_RENDERERS_COSMOS_GPU_IDS", "0,1,2,3"))
+SERVER_GPU_IDS = _parse_gpu_ids(os.environ.get("MJRENDER_COSMOS_GPU_IDS", "0,1,2,3"))
 SERVER_GPU_LIST = ",".join(map(str, SERVER_GPU_IDS))
 TRANSFER_MODES = ("depth", "seg", "depth-seg")
 GENERATION_MODES = ("i2v", "v2v", *TRANSFER_MODES)
@@ -851,7 +851,7 @@ def _prepare_job(
     samples: int,
     renderer_host: str,
 ) -> tuple[Path, Path, dict[str, object]]:
-    job = Path(tempfile.mkdtemp(prefix="robot_rendering_cosmos3_"))
+    job = Path(tempfile.mkdtemp(prefix="mjrender_cosmos3_"))
     try:
         if input_path is not None:
             source = _copy_input(Path(input_path), job, mode, fps)

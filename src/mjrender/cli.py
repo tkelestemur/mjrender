@@ -8,7 +8,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from robotic_renderers.defaults import (
+from mjrender.defaults import (
     DEFAULT_BENCHMARK_SAMPLES,
     DEFAULT_HEIGHT,
     DEFAULT_LIVE_SAMPLES,
@@ -19,7 +19,7 @@ from robotic_renderers.defaults import (
     DEFAULT_WIDTH,
     output_directory,
 )
-from robotic_renderers.registry import backend_modules, backend_names, backend_spec, load_backend
+from mjrender.registry import backend_modules, backend_names, backend_spec, load_backend
 
 BACKEND_MODULES = backend_modules()
 
@@ -269,7 +269,7 @@ def run_status(args: argparse.Namespace | None = None) -> dict[str, object]:
 
 
 def run_scene(args: argparse.Namespace) -> dict[str, object]:
-    from robotic_renderers.scene import export_mjcf_bundle, scene_summary
+    from mjrender.scene import export_mjcf_bundle, scene_summary
 
     result = scene_summary(args.width, args.height)
     if args.export:
@@ -394,7 +394,7 @@ def run_live(args: argparse.Namespace) -> dict[str, object]:
 def run_record(args: argparse.Namespace) -> dict[str, object]:
     output = args.output or _default_output(args.backend, "mp4")
     if args.backend == "all":
-        from robotic_renderers.workflows.tiled import record_all_backends
+        from mjrender.workflows.tiled import record_all_backends
 
         return record_all_backends(
             output_path=output,
@@ -544,7 +544,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, object]:
         "failed_backends": failed_backends,
     }
     if args.output:
-        from robotic_renderers.media import atomic_output_path
+        from mjrender.media import atomic_output_path
 
         with atomic_output_path(args.output) as (temporary, output):
             temporary.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
@@ -553,7 +553,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, object]:
 
 
 def run_cosmos(args: argparse.Namespace) -> dict[str, object]:
-    from robotic_renderers.workflows import cosmos3
+    from mjrender.workflows import cosmos3
 
     if args.cosmos_action == "status":
         return cosmos3.backend_status(args.host, args.port)

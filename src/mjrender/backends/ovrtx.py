@@ -22,17 +22,17 @@ from pathlib import Path
 
 import numpy as np
 
-from robotic_renderers.defaults import DEFAULT_RENDER_HOST
-from robotic_renderers.geometry import (
+from mjrender.defaults import DEFAULT_RENDER_HOST
+from mjrender.geometry import (
     geom_mesh as _shared_geom_mesh,
 )
-from robotic_renderers.geometry import (
+from mjrender.geometry import (
     surface_normals as _surface_normals,
 )
-from robotic_renderers.geometry import (
+from mjrender.geometry import (
     write_gradient_sky,
 )
-from robotic_renderers.remote import (
+from mjrender.remote import (
     REMOTE_PACKAGE_EXCLUDES,
     UV_DISCOVERY_SCRIPT,
     rsync_command,
@@ -42,20 +42,20 @@ from robotic_renderers.remote import (
     worker_cleanup_script,
     write_pid_identity,
 )
-from robotic_renderers.remote import (
+from mjrender.remote import (
     read_exact as _read_exact,
 )
 
 BACKEND_NAME = "ovrtx"
 OVRTX_VERSION = "0.7.0.1794596436"
 OVSTAGE_VERSION = "0.4.0.1794520352"
-DEFAULT_HOST = os.environ.get("ROBOT_RENDERING_OVRTX_HOST", DEFAULT_RENDER_HOST)
+DEFAULT_HOST = os.environ.get("MJRENDER_OVRTX_HOST", DEFAULT_RENDER_HOST)
 PACKAGE_SOURCE = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = PACKAGE_SOURCE.parents[1]
-REMOTE_ROOT = "code/robot_rendering_ovrtx"
-STREAM_MAGIC = b"ROBOT_RENDERING_OVRTX_RGB_STREAM_V1\n"
-STREAM_MAGIC_AOV = b"ROBOT_RENDERING_OVRTX_AOV_STREAM_V2\n"
-STREAM_ERROR = b"ROBOT_RENDERING_OVRTX_ERROR_V1\n"
+REMOTE_ROOT = "code/mjrender_ovrtx"
+STREAM_MAGIC = b"MJRENDER_OVRTX_RGB_STREAM_V1\n"
+STREAM_MAGIC_AOV = b"MJRENDER_OVRTX_AOV_STREAM_V2\n"
+STREAM_ERROR = b"MJRENDER_OVRTX_ERROR_V1\n"
 MAX_HANDSHAKE_BYTES = 4096
 MAX_ERROR_BYTES = 16 * 1024 * 1024
 MAX_AOV_PAYLOAD_BYTES = 512 * 1024 * 1024
@@ -108,7 +108,7 @@ OPENUSD_INSTALL_HINT = (
 
 
 def _job_root() -> Path:
-    from robotic_renderers.defaults import cache_directory
+    from mjrender.defaults import cache_directory
 
     root = cache_directory() / "jobs" / BACKEND_NAME
     root.mkdir(parents=True, exist_ok=True)
@@ -212,7 +212,7 @@ def backend_status(host: str = DEFAULT_HOST) -> dict[str, object]:
             'test -n "$gpu" || exit 3; '
             'test -x "$root/.venv/bin/python" || exit 4; '
             'test -f "$root/runtime/uv.lock" || exit 5; '
-            'test -f "$root/source/robotic_renderers/backends/ovrtx.py" || exit 7; '
+            'test -f "$root/source/mjrender/backends/ovrtx.py" || exit 7; '
             f'cd "$root"; "$root/.venv/bin/python" -c {opengl_probe} || exit 8; '
             'PYTHONPATH="$root/source" "$root/.venv/bin/python" -c '
             f"{version_probe} || exit 6; "
@@ -276,7 +276,7 @@ root="$HOME/{REMOTE_ROOT}"
 incoming="$root/.uploads/{upload_id}"
 test -f "$incoming/runtime/pyproject.toml"
 test -f "$incoming/runtime/uv.lock"
-test -f "$incoming/source/robotic_renderers/backends/ovrtx.py"
+test -f "$incoming/source/mjrender/backends/ovrtx.py"
 install -d -m 700 "$root"
 exec 9>"$root/setup.lock"
 chmod 600 "$root/setup.lock"
@@ -340,14 +340,14 @@ def setup_remote(host: str = DEFAULT_HOST, force: bool = False) -> dict[str, obj
     run_ssh(
         host,
         f'umask 077; install -d -m 700 "$HOME/{REMOTE_ROOT}/.uploads/{upload_id}/source/'
-        'robotic_renderers" '
+        'mjrender" '
         f'"$HOME/{REMOTE_ROOT}/.uploads/{upload_id}/runtime"',
     )
     try:
         _run(
             rsync_command(
                 f"{PACKAGE_SOURCE}/",
-                rsync_remote(host, f"{remote_upload}/source/robotic_renderers/"),
+                rsync_remote(host, f"{remote_upload}/source/mjrender/"),
                 delete=True,
                 excludes=REMOTE_PACKAGE_EXCLUDES,
             )
@@ -717,7 +717,7 @@ def prepare_ovrtx_bundle(
     render_mode: str = "PathTracing",
     aovs=(),
 ) -> Path:
-    from robotic_renderers.scene_bundle import prepare_scene_bundle
+    from mjrender.scene_bundle import prepare_scene_bundle
 
     destination = Path(destination).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -962,7 +962,7 @@ def _remote_worker_command(remote_job: str, loop: bool) -> str:
     arguments = [
         ".venv/bin/python",
         "-m",
-        "robotic_renderers.backends.ovrtx",
+        "mjrender.backends.ovrtx",
         "__worker",
         "--bundle",
         f"{remote_job}/ovrtx_bundle.json",
@@ -980,7 +980,7 @@ def _terminate_remote_worker(host: str, remote_job: str) -> None:
     command = worker_cleanup_script(
         REMOTE_ROOT,
         remote_job,
-        "robotic_renderers.backends.ovrtx",
+        "mjrender.backends.ovrtx",
         "worker.pid",
     )
     with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -1155,7 +1155,7 @@ def _aov_directory(
     if primary_output is not None:
         primary = Path(primary_output).expanduser().resolve()
         return primary.parent / f"{primary.stem}_aovs"
-    from robotic_renderers.defaults import output_directory
+    from mjrender.defaults import output_directory
 
     return output_directory() / f"ovrtx_{purpose}_aovs"
 
@@ -1249,7 +1249,7 @@ def _write_aov_frame(
     prefix: str,
     aovs: tuple[str, ...],
 ) -> dict[str, object]:
-    from robotic_renderers.media import write_png
+    from mjrender.media import write_png
 
     output_dir = output_dir.expanduser().resolve()
     staging = _new_aov_staging_directory(output_dir)
@@ -1355,7 +1355,7 @@ def render_still(
     aovs=(),
     aov_output_dir: str | Path | None = None,
 ) -> dict[str, object]:
-    from robotic_renderers.media import image_digest, write_png
+    from mjrender.media import image_digest, write_png
 
     normalized_mode, render_mode_token = _normalize_render_mode(render_mode)
     normalized_aovs = _normalize_aovs(aovs)
@@ -1423,8 +1423,8 @@ def render_live(
     aovs=(),
     aov_output_dir: str | Path | None = None,
 ) -> dict[str, object]:
-    from robotic_renderers.media import display_frames
-    from robotic_renderers.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
+    from mjrender.media import display_frames
+    from mjrender.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
 
     normalized_mode, render_mode_token = _normalize_render_mode(render_mode)
     normalized_aovs = _normalize_aovs(aovs)
@@ -1480,7 +1480,7 @@ def _video_writer(output_path: Path, fps: int):
 
 @contextlib.contextmanager
 def _atomic_video_writer(output_path: Path, fps: int):
-    from robotic_renderers.media import atomic_output_path
+    from mjrender.media import atomic_output_path
 
     with atomic_output_path(output_path) as (temporary, output):
         writer = _video_writer(temporary, fps)
@@ -1499,7 +1499,7 @@ def _write_video_and_aovs(
     timings: dict[str, float] | None = None,
     expected_frame_count: int | None = None,
 ) -> tuple[Path, int, float, dict[str, object]]:
-    from robotic_renderers.media import atomic_output_path, ensure_rgb8
+    from mjrender.media import atomic_output_path, ensure_rgb8
 
     output = Path(output_path).expanduser().resolve()
     roundtrip_started = time.perf_counter()
@@ -1675,7 +1675,7 @@ def record_video(
     aovs=(),
     aov_output_dir: str | Path | None = None,
 ) -> dict[str, object]:
-    from robotic_renderers.scene import trajectory_times
+    from mjrender.scene import trajectory_times
 
     normalized_mode, render_mode_token = _normalize_render_mode(render_mode)
     normalized_aovs = _normalize_aovs(aovs)
@@ -1741,7 +1741,7 @@ def benchmark(
     aovs=(),
     aov_output_dir: str | Path | None = None,
 ) -> dict[str, object]:
-    from robotic_renderers.media import image_digest
+    from mjrender.media import image_digest
 
     if frame_count <= 0:
         raise ValueError(f"frame_count must be positive, got {frame_count}")
@@ -1818,7 +1818,7 @@ def _map_rgb(frame, path: str) -> np.ndarray:
     import ovrtx
     import warp as wp
 
-    from robotic_renderers.pixels import copy_rgb, rgb_buffer
+    from mjrender.pixels import copy_rgb, rgb_buffer
 
     mapping = frame.render_vars[path].map(device=ovrtx.Device.CUDA)
     try:
@@ -1957,7 +1957,7 @@ def _worker_frame(
         )
         stage.advance_write_floor(ordinal, ovstage.Scope.ALL).wait()
     if index == 0:
-        print("[robot-rendering] stepping RTX renderer", flush=True)
+        print("[mjrender] stepping RTX renderer", flush=True)
     products = renderer.step(
         render_products={bundle["render_product"]},
         delta_time=1.0 / bundle["fps"],
@@ -1967,7 +1967,7 @@ def _worker_frame(
     if not product.frames:
         raise RuntimeError("ovrtx returned no camera frame")
     if index == 0:
-        print("[robot-rendering] mapping first LdrColor frame", flush=True)
+        print("[mjrender] mapping first LdrColor frame", flush=True)
     rgb = _map_rgb(product.frames[0], f"{bundle['render_product']}/LdrColor")
     expected_shape = (bundle["height"], bundle["width"], 3)
     if rgb.shape != expected_shape:
@@ -2049,11 +2049,11 @@ def _worker_main(arguments: list[str]) -> int:
             active_cuda_gpus="0",
             keep_system_alive=True,
         )
-        print("[robot-rendering] creating ovrtx renderer", flush=True)
+        print("[mjrender] creating ovrtx renderer", flush=True)
         renderer = ovrtx.Renderer(config)
-        stage = ovstage.Stage(f"robot-rendering-{os.getpid()}")
+        stage = ovstage.Stage(f"mjrender-{os.getpid()}")
         renderer.attach_ovstage(stage)
-        print("[robot-rendering] populating ovstage from binary OpenUSD scene", flush=True)
+        print("[mjrender] populating ovstage from binary OpenUSD scene", flush=True)
         ordinal = 1
         ovstage.population.open_usd(
             stage,
@@ -2064,7 +2064,7 @@ def _worker_main(arguments: list[str]) -> int:
         )
         stage.advance_write_floor(ordinal, ovstage.Scope.ALL).wait()
         warmup_frames = 4 if bundle["render_mode"] == "PathTracing" else 2
-        print(f"[robot-rendering] warming up {warmup_frames} frames", flush=True)
+        print(f"[mjrender] warming up {warmup_frames} frames", flush=True)
         first = None
         for _ in range(warmup_frames):
             first = _worker_frame(
@@ -2076,7 +2076,7 @@ def _worker_main(arguments: list[str]) -> int:
                 update_stage=False,
             )
         assert first is not None
-        print("[robot-rendering] first frame complete", flush=True)
+        print("[mjrender] first frame complete", flush=True)
         stream_aovs = bool(bundle.get("aovs"))
         binary.write(STREAM_MAGIC_AOV if stream_aovs else STREAM_MAGIC)
         stream_started = True
@@ -2134,4 +2134,4 @@ def _worker_main(arguments: list[str]) -> int:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "__worker":
         raise SystemExit(_worker_main(sys.argv[2:]))
-    raise SystemExit("Use `robotic-renderers`; __worker is reserved for the SSH runner.")
+    raise SystemExit("Use `mjrender`; __worker is reserved for the SSH runner.")

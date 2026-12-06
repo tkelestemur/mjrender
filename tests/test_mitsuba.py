@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from robotic_renderers import cli as main
-from robotic_renderers import defaults
-from robotic_renderers.backends import mitsuba as render_mitsuba
+from mjrender import cli as main
+from mjrender import defaults
+from mjrender.backends import mitsuba as render_mitsuba
 
 
 def test_parser_accepts_mitsuba_for_every_render_command():
@@ -91,7 +91,7 @@ def test_mitsuba_batch_command_pins_the_requested_gpu():
     assert "--indices 5,13" in command
     assert "cuda_ad_rgb" in command
     assert "PYTHONPATH=" in command
-    assert "-m robotic_renderers.backends.mitsuba __worker" in command
+    assert "-m mjrender.backends.mitsuba __worker" in command
 
 
 def test_mitsuba_rejects_oversized_remote_error_before_allocating(monkeypatch):
@@ -140,7 +140,7 @@ def test_mitsuba_benchmark_command_uses_the_packaged_worker_module():
 
     assert "CUDA_VISIBLE_DEVICES=2" in command
     assert "PYTHONPATH=" in command
-    assert "-m robotic_renderers.backends.mitsuba __worker" in command
+    assert "-m mjrender.backends.mitsuba __worker" in command
 
 
 def _fake_worker_process(return_code=None, stdout="", stderr=""):
@@ -255,7 +255,7 @@ def test_mitsuba_upload_failure_removes_the_new_remote_job(tmp_path: Path, monke
 
     assert len(commands) == 2
     assert "install -d" in commands[0][1]
-    assert 'rm -rf "$HOME/code/robot_rendering_mitsuba/.jobs/upload-example"' in commands[1][1]
+    assert 'rm -rf "$HOME/code/mjrender_mitsuba/.jobs/upload-example"' in commands[1][1]
 
 
 def test_mitsuba_scene_lights_are_translated_from_the_shared_manifest(tmp_path: Path):

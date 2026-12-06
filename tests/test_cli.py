@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from robotic_renderers import cli
+from mjrender import cli
 
 EXPECTED_BACKENDS = ("opengl", "warp", "warp-optix", "blender", "ovrtx", "mitsuba")
 
@@ -46,12 +46,12 @@ def test_status_probes_all_six_backends(monkeypatch):
 
 def test_registry_uses_installable_package_module_paths():
     assert cli.BACKEND_MODULES == {
-        "opengl": "robotic_renderers.backends.mujoco_opengl",
-        "warp": "robotic_renderers.backends.mujoco_warp",
-        "warp-optix": "robotic_renderers.backends.mujoco_warp_optix",
-        "blender": "robotic_renderers.backends.blender",
-        "ovrtx": "robotic_renderers.backends.ovrtx",
-        "mitsuba": "robotic_renderers.backends.mitsuba",
+        "opengl": "mjrender.backends.mujoco_opengl",
+        "warp": "mjrender.backends.mujoco_warp",
+        "warp-optix": "mjrender.backends.mujoco_warp_optix",
+        "blender": "mjrender.backends.blender",
+        "ovrtx": "mjrender.backends.ovrtx",
+        "mitsuba": "mjrender.backends.mitsuba",
     }
 
 

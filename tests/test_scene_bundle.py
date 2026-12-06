@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from robotic_renderers import geometry, scene_bundle
-from robotic_renderers.backends import blender as render_blender
+from mjrender import geometry, scene_bundle
+from mjrender.backends import blender as render_blender
 
 
 def test_scene_bundle_contains_shared_scene_inputs(tmp_path: Path):

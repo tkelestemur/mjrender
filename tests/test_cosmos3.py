@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from robotic_renderers import cli as main
-from robotic_renderers.workflows import cosmos3 as render_cosmos3
+from mjrender import cli as main
+from mjrender.workflows import cosmos3 as render_cosmos3
 
 
 def test_cosmos_cli_defaults_to_high_quality_depth_transfer():
@@ -26,7 +26,7 @@ def test_cosmos_cli_defaults_write_to_user_output_directory(
     tmp_path: Path,
 ):
     calls = []
-    monkeypatch.setenv("ROBOTIC_RENDERERS_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("MJRENDER_OUTPUT_DIR", str(tmp_path))
     monkeypatch.setattr(
         render_cosmos3,
         "enhance_render",
@@ -118,7 +118,7 @@ def test_request_contains_full_quality_controls():
     assert '"depth":{"control_path":"/remote/job/depth.mp4"}' in command
     assert "prompt=</remote/job/prompt.txt" in command
     assert "negative_prompt=</remote/job/negative_prompt.txt" in command
-    assert "@code/robot_rendering_cosmos3/.server/auth.header" in command
+    assert "@code/mjrender_cosmos3/.server/auth.header" in command
 
 
 def test_cosmos_request_text_is_private_and_not_in_curl_arguments(tmp_path: Path):

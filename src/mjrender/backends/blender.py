@@ -97,13 +97,13 @@ def prepare_blender_bundle(
     fps: int,
 ) -> Path:
     """Compatibility wrapper for the renderer-neutral scene bundle."""
-    from robotic_renderers.scene_bundle import prepare_scene_bundle
+    from mjrender.scene_bundle import prepare_scene_bundle
 
     return prepare_scene_bundle(destination, times, width, height, fps)
 
 
 def _new_job(prefix: str) -> Path:
-    from robotic_renderers.defaults import cache_directory
+    from mjrender.defaults import cache_directory
 
     jobs = cache_directory() / "jobs" / BACKEND_NAME
     jobs.mkdir(parents=True, exist_ok=True)
@@ -179,7 +179,7 @@ def _run_blender(
     samples: int,
     warmup: int = 0,
 ) -> float:
-    from robotic_renderers.processes import terminate_and_reap
+    from mjrender.processes import terminate_and_reap
 
     started = time.perf_counter()
     process = _start_blender(mode, manifest, output, samples, warmup=warmup)
@@ -205,7 +205,7 @@ def render_still(
     import numpy as np
     from PIL import Image
 
-    from robotic_renderers.media import atomic_output_path, image_digest
+    from mjrender.media import atomic_output_path, image_digest
 
     output = Path(output_path).expanduser().resolve()
     job = _new_job("blender-still-")
@@ -272,8 +272,8 @@ def record_video(
 ) -> dict[str, object]:
     from PIL import Image
 
-    from robotic_renderers.media import write_video
-    from robotic_renderers.scene import trajectory_times
+    from mjrender.media import write_video
+    from mjrender.scene import trajectory_times
 
     output = Path(output_path).expanduser().resolve()
     job = _new_job("blender-video-")
@@ -332,8 +332,8 @@ def render_live(
     duration: float | None = None,
     samples: int = 64,
 ) -> dict[str, object]:
-    from robotic_renderers.processes import terminate_and_reap
-    from robotic_renderers.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
+    from mjrender.processes import terminate_and_reap
+    from mjrender.scene import CAMERA_SEQUENCE_DURATION, trajectory_times
 
     loop_duration = duration if duration is not None else CAMERA_SEQUENCE_DURATION
     job = _new_job("blender-live-")
@@ -692,8 +692,8 @@ def _worker_configure_render(manifest, samples: int, live: bool):
         scene.cycles.device = "GPU" if selected else "CPU"
         if requested and selected is None:
             raise RuntimeError(f"Requested Cycles device {requested} is unavailable")
-        scene["robot_rendering_cycles_device"] = selected or "CPU"
-        scene["robot_rendering_cycles_devices"] = selected_devices or ["CPU"]
+        scene["mjrender_cycles_device"] = selected or "CPU"
+        scene["mjrender_cycles_devices"] = selected_devices or ["CPU"]
         print(
             f"Cycles render device: {selected or 'CPU'} "
             f"({', '.join(selected_devices) if selected_devices else 'CPU'})"
@@ -816,8 +816,8 @@ def _worker_render(args: argparse.Namespace) -> None:
         if args.blender_worker == "benchmark":
             render_seconds = time.perf_counter() - render_started
             scene = bpy.context.scene
-            device = scene.get("robot_rendering_cycles_device", "CPU")
-            devices = list(scene.get("robot_rendering_cycles_devices", ["CPU"]))
+            device = scene.get("mjrender_cycles_device", "CPU")
+            devices = list(scene.get("mjrender_cycles_devices", ["CPU"]))
             (output / "benchmark.json").write_text(
                 json.dumps(
                     {

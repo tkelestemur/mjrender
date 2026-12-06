@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from robotic_renderers import pixels
+from mjrender import pixels
 
 DEVICES = ["cpu", *(["cuda:0"] if wp.is_cuda_available() else [])]
 

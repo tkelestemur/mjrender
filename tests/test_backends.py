@@ -4,10 +4,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import robotic_renderers
-from robotic_renderers import cli
-from robotic_renderers.backends import blender as render_blender
-from robotic_renderers.backends import mujoco_opengl as render_mujoco_opengl
+import mjrender
+from mjrender import cli
+from mjrender.backends import blender as render_blender
+from mjrender.backends import mujoco_opengl as render_mujoco_opengl
 
 
 def test_required_function_api_exists():
@@ -25,7 +25,7 @@ def test_required_function_api_exists():
 
 
 def test_public_package_exposes_functional_backend_discovery():
-    assert robotic_renderers.backend_names() == (
+    assert mjrender.backend_names() == (
         "opengl",
         "warp",
         "warp-optix",
@@ -33,11 +33,11 @@ def test_public_package_exposes_functional_backend_discovery():
         "ovrtx",
         "mitsuba",
     )
-    assert robotic_renderers.load_backend("opengl").BACKEND_NAME == "opengl"
+    assert mjrender.load_backend("opengl").BACKEND_NAME == "opengl"
 
 
 def test_application_sources_do_not_define_classes():
-    root = Path(__file__).resolve().parents[1] / "src" / "robotic_renderers"
+    root = Path(__file__).resolve().parents[1] / "src" / "mjrender"
     for source_path in root.rglob("*.py"):
         tree = ast.parse(source_path.read_text())
         assert not [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]

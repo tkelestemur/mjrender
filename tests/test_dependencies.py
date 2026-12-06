@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from robotic_renderers.backends import mitsuba, ovrtx
-from robotic_renderers.workflows import cosmos3
+from mjrender.backends import mitsuba, ovrtx
+from mjrender.workflows import cosmos3
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -9,15 +9,15 @@ from pathlib import Path
 import mujoco
 import warp as wp
 
-from robotic_renderers.defaults import (
+from mjrender.defaults import (
     DEFAULT_HEIGHT,
     DEFAULT_RECORDING_DURATION,
     DEFAULT_VIDEO_FPS,
     DEFAULT_WIDTH,
 )
-from robotic_renderers.media import display_frames, image_digest, write_png, write_video
-from robotic_renderers.pixels import gamma_rgb, read_rgb, rgb_buffer, rgb_host_buffer
-from robotic_renderers.scene import (
+from mjrender.media import display_frames, image_digest, write_png, write_video
+from mjrender.pixels import gamma_rgb, read_rgb, rgb_buffer, rgb_host_buffer
+from mjrender.scene import (
     CAMERA_NAME,
     create_model_and_data,
     set_scene_time,

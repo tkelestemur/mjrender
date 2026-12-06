@@ -5,7 +5,7 @@ python = "3.12"
 torch-backend = "cu130"
 minimum-gpu-count = 4
 default-gpu-ids = [0, 1, 2, 3]
-gpu-selection-environment = "ROBOTIC_RENDERERS_COSMOS_GPU_IDS"
+gpu-selection-environment = "MJRENDER_COSMOS_GPU_IDS"
 topology-guidance = "Select GPUs on one NUMA node when possible."
 
 [python-packages]

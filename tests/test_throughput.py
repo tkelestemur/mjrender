@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from robotic_renderers.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
-from robotic_renderers.benchmarks import throughput
+from mjrender.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
+from mjrender.benchmarks import throughput
 
 
 def test_benchmark_bundle_destination_is_confined_to_build_root(
@@ -242,11 +242,11 @@ def test_setup_remote_sets_up_each_runtime(monkeypatch):
 @pytest.mark.parametrize(
     ("command_factory", "working_directory", "pythonpath"),
     [
-        (throughput._remote_uv_command, ".cache/robot_rendering", "$PWD/source/src"),
-        (throughput._remote_ovrtx_command, "code/robot_rendering_ovrtx", "$PWD/source"),
+        (throughput._remote_uv_command, ".cache/mjrender", "$PWD/source/src"),
+        (throughput._remote_ovrtx_command, "code/mjrender_ovrtx", "$PWD/source"),
         (
             throughput._remote_mitsuba_command,
-            "code/robot_rendering_mitsuba",
+            "code/mjrender_mitsuba",
             "$PWD/source",
         ),
     ],
@@ -260,7 +260,7 @@ def test_remote_benchmark_commands_use_packaged_module(
 
     assert f'cd "$HOME/{working_directory}"' in command
     assert f'PYTHONPATH="{pythonpath}"' in command
-    assert ".venv/bin/python -m robotic_renderers.benchmarks.throughput __hardware" in command
+    assert ".venv/bin/python -m mjrender.benchmarks.throughput __hardware" in command
 
 
 def test_run_suite_routes_mitsuba_sweep_to_remote_runtime(monkeypatch):
@@ -320,7 +320,7 @@ def test_run_suite_routes_mitsuba_sweep_to_remote_runtime(monkeypatch):
     mitsuba_commands = [command for command in commands if "__mitsuba" in command]
     assert len(mitsuba_commands) == 2
     assert all(
-        'cd "$HOME/code/robot_rendering_mitsuba"' in command
+        'cd "$HOME/code/mjrender_mitsuba"' in command
         and 'PYTHONPATH="$PWD/source"' in command
         and "--gpus 1,3" in command
         for command in mitsuba_commands
