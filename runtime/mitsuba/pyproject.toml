@@ -5,9 +5,9 @@ description = "Pinned Linux/CUDA runtime for the mjrender Mitsuba backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "mitsuba==3.9.1",
-  "numpy>=2.5.4,<3",
+  "numpy>=2.5.5,<3",
   "pillow>=13,<14",
-  "warp-lang==1.19.0",
+  "warp-lang==1.20.0",
 ]
 
 [tool.uv]

@@ -144,14 +144,14 @@ def test_warp_runtime_is_pinned_and_linux_only():
 
     assert project["project"]["requires-python"] == ">=3.12,<3.13"
     assert project["project"]["dependencies"] == [
-        "imageio==2.38.1",
-        "imageio-ffmpeg==0.8.1",
-        "mujoco==4.0.1",
-        "mujoco-warp==4.0.1",
-        "numpy==2.5.4",
+        "imageio==2.38.2",
+        "imageio-ffmpeg==0.8.2",
+        "mujoco==4.1.0",
+        "mujoco-warp==4.1.0",
+        "numpy==2.5.5",
         "pillow==13.0.0",
         "usd-core==26.11",
-        "warp-lang==1.19.0",
+        "warp-lang==1.20.0",
     ]
     assert lock["requires-python"] == "==3.12.*"
     assert lock["supported-markers"] == ["platform_machine == 'x86_64' and sys_platform == 'linux'"]

@@ -1,6 +1,5 @@
 """CPU-only checks for OptiX selection, runtime isolation, and orchestration."""
 
-import json
 import subprocess
 import tomllib
 from pathlib import Path
@@ -18,16 +17,16 @@ from mjrender.scene import create_model_and_data, set_scene_time
 from mjrender.workflows import cosmos3
 
 
-def test_optix_runtime_pins_source_revision_and_wheel():
+def test_optix_runtime_pins_release_and_wheel():
     root = Path(__file__).resolve().parents[1] / "runtime" / "warp-optix"
     project = tomllib.loads((root / "pyproject.toml").read_text())
     lock = tomllib.loads((root / "uv.lock").read_text())
     packages = {package["name"]: package for package in lock["package"]}
-    assert project["tool"]["uv"]["sources"]["mujoco-warp"]["url"] == optix.MUJOCO_WARP_SOURCE
-    assert packages["mujoco-warp"]["source"]["url"] == optix.MUJOCO_WARP_SOURCE
-    assert packages["mujoco-warp"]["sdist"]["hash"].startswith("sha256:")
-    assert packages["warp-optix"]["version"] == "0.3.0"
-    assert packages["pyoptix"]["version"] == "9.1.1"
+    assert f"mujoco-warp=={optix.MUJOCO_WARP_VERSION}" in project["project"]["dependencies"]
+    assert f"warp-optix=={optix.WARP_OPTIX_VERSION}" in project["project"]["dependencies"]
+    assert packages["mujoco-warp"]["version"] == optix.MUJOCO_WARP_VERSION
+    assert packages["warp-optix"]["version"] == optix.WARP_OPTIX_VERSION
+    assert packages["pyoptix"]["version"] == "9.1.2"
     assert project["tool"]["uv"]["environments"] == [
         "sys_platform == 'linux' and platform_machine == 'x86_64'"
     ]
@@ -95,20 +94,24 @@ def test_animated_kinematics_support_both_warp_versions(quaternions):
             np.testing.assert_array_equal(actual.reshape(expected.shape), expected)
 
 
-def test_optix_status_checks_provenance_and_actual_context(monkeypatch):
-    distribution = SimpleNamespace(read_text=lambda name: json.dumps({"url": "wrong"}))
-    monkeypatch.setattr(optix.importlib.metadata, "distribution", lambda name: distribution)
-    with pytest.raises(RuntimeError, match="revision"):
+def test_optix_status_checks_versions_and_actual_context(monkeypatch):
+    versions = {"mujoco-warp": "0.0.0", "warp-optix": optix.WARP_OPTIX_VERSION}
+    monkeypatch.setattr(optix.importlib.metadata, "version", lambda name: versions[name])
+    with pytest.raises(RuntimeError, match="Unexpected MuJoCo Warp version"):
         optix.worker_status()
-    distribution.read_text = lambda name: json.dumps({"url": optix.MUJOCO_WARP_SOURCE})
+    versions["mujoco-warp"] = optix.MUJOCO_WARP_VERSION
+    versions["warp-optix"] = "0.0.0"
+    with pytest.raises(RuntimeError, match="Unexpected warp-optix version"):
+        optix.worker_status()
+    versions["warp-optix"] = optix.WARP_OPTIX_VERSION
     create = Mock(
         return_value={"render_context": SimpleNamespace(backend="optix"), "device": "cpu"}
     )
     monkeypatch.setattr(warp, "create_renderer", create)
-    monkeypatch.setattr(optix.importlib.metadata, "version", lambda name: "0.3.0")
     status = optix.worker_status()
     assert status["ray_backend"] == "optix"
-    assert status["mujoco_warp_commit"] == optix.MUJOCO_WARP_COMMIT
+    assert status["version"] == optix.WARP_OPTIX_VERSION
+    assert status["mujoco_warp_version"] == optix.MUJOCO_WARP_VERSION
     assert create.call_args.kwargs["ray_backend"] == "optix"
 
 

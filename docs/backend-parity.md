@@ -44,12 +44,11 @@ not a scene-content change.
 These are rendering-pipeline differences. Do not tune quality by changing object
 placement, tile cadence, camera motion, lens, or light layout in only one backend.
 
-The OptiX integration currently requires a newer MuJoCo Warp source revision than
-the regular Warp backend's released wheel; this version difference should accompany
-comparisons. Upstream does not yet support flexes, splats, or CUDA graph capture for
-OptiX launches. Unsupported scenes/devices must fail rather than silently enter the
-ordinary Warp path. Near-coincident surface hit ordering can differ between traversal
-backends. The canonical scene and analytical trajectory are shared unchanged.
+The OptiX integration uses `mujoco-warp==4.1.0` with `warp-optix==0.3.2` in its
+isolated remote runtime. Upstream does not yet support flexes, splats, or CUDA graph
+capture for OptiX launches. Unsupported scenes/devices must fail rather than silently
+enter the ordinary Warp path. Near-coincident surface hit ordering can differ between
+traversal backends. The canonical scene and analytical trajectory are shared unchanged.
 
 RGB processing preserves the fixed 0.85 OpenGL gamma, 0.42 Warp exposure, and
 Mitsuba firefly/filmic/sRGB response. These operations run on CUDA before final

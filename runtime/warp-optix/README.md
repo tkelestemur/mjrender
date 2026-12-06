@@ -1,14 +1,12 @@
 # MuJoCo Warp + OptiX runtime
 
 This frozen Python 3.12, Linux x86-64 environment powers `--backend warp-optix`.
-It installs `warp-optix==0.3.0` / `pyoptix==9.1.1` and MuJoCo Warp commit
-`cafb631fbda1ff69ef9db0bd6c6bc57896dc889d` (the OptiX integration merged on
-2026-11-14). The integration is not in the published MuJoCo Warp 4.0.1 wheel.
+It installs `warp-optix==0.3.2` / `pyoptix==9.1.2` alongside `mujoco-warp==4.1.0`
+from PyPI.
 
-The immutable source archive is hash-locked. Using an archive avoids inheriting
-upstream's development-only package indexes; shared packages remain on the same
-published versions as `runtime/warp`. Setup and status verify installed source
-provenance and create an actual OptiX context. Rendering rejects upstream fallback.
+Shared packages remain on the same published versions as `runtime/warp`. Setup and
+status verify the pinned package versions and create an actual OptiX context.
+Rendering rejects upstream fallback.
 
 From the repository root:
 

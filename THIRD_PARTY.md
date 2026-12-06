@@ -53,11 +53,10 @@ does not vendor Blender or a `bpy` wheel.
 ### NVIDIA warp-optix
 
 The isolated OptiX runtime installs
-[`warp-optix==0.3.0`](https://github.com/NVIDIA/warp-optix) and `pyoptix==9.1.1`,
-plus MuJoCo Warp source commit `cafb631fbda1ff69ef9db0bd6c6bc57896dc889d`.
-`runtime/warp-optix/uv.lock` pins distribution hashes. The warp-optix wheel declares
-`Apache-2.0 AND BSD-3-Clause AND LicenseRef-NVIDIA-OptiX`; consult its bundled notices
-and the NVIDIA OptiX terms for the included components.
+[`warp-optix==0.3.2`](https://github.com/NVIDIA/warp-optix), `pyoptix==9.1.2`,
+and `mujoco-warp==4.1.0`. `runtime/warp-optix/uv.lock` pins distribution hashes.
+The warp-optix wheel declares `Apache-2.0 AND BSD-3-Clause AND LicenseRef-NVIDIA-OptiX`;
+consult its bundled notices and the NVIDIA OptiX terms for the included components.
 
 ### NVIDIA ovrtx and ovstage
 
@@ -84,9 +83,9 @@ enhancement grant; consult the license included with the installed distribution.
 
 Cosmos is optional and runs in a separate remote environment:
 
-- [`vllm==0.32.0`](https://github.com/vllm-project/vllm), Apache-2.0
+- [`vllm==0.34.0`](https://github.com/vllm-project/vllm), Apache-2.0
 - [`vllm-omni`](https://github.com/vllm-project/vllm-omni), Apache-2.0, pinned to
-  commit `5917730a4b02aedb44d374173cdc1b10484ccd52`
+  commit `06a28821a7f72bdb436c3df656b10f67fded0846`
 - [`nvidia/Cosmos3-Super`](https://huggingface.co/nvidia/Cosmos3-Super), OpenMDW-1.1
 
 The model weights are downloaded to the remote model cache and are not part of this

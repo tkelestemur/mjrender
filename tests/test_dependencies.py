@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from mjrender.backends import mitsuba, ovrtx
+from mjrender.backends import mitsuba, mujoco_warp_optix, ovrtx
 from mjrender.workflows import cosmos3
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +23,13 @@ def test_shared_runtime_dependencies_match_the_main_lock(backend):
 
 def test_reported_remote_versions_match_runtime_pins():
     for backend, pins in (
+        (
+            "warp-optix",
+            {
+                "mujoco-warp": mujoco_warp_optix.MUJOCO_WARP_VERSION,
+                "warp-optix": mujoco_warp_optix.WARP_OPTIX_VERSION,
+            },
+        ),
         ("mitsuba", {"mitsuba": mitsuba.MITSUBA_VERSION}),
         ("ovrtx", {"ovrtx": ovrtx.OVRTX_VERSION, "ovstage": ovrtx.OVSTAGE_VERSION}),
     ):
