@@ -1,5 +1,6 @@
 import io
 import struct
+import subprocess
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -283,3 +284,36 @@ def test_remote_warp_recording_preserves_worker_timing(tmp_path: Path, monkeypat
 
     for field in ("render_seconds", "encode_seconds", "render_fps", "video_fps"):
         assert result[field] == worker_result[field]
+
+
+def test_warp_setup_remote_distinguishes_ssh_exit_255_from_missing_uv(monkeypatch):
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(command, 255, stdout="", stderr="Connection refused")
+
+    monkeypatch.setattr(render_mujoco_warp.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="Could not connect to render-host over SSH"):
+        render_mujoco_warp.setup_remote("render-host", force=True)
+
+
+def test_warp_setup_remote_reports_missing_uv_on_nonzero_non_255(monkeypatch):
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="uv not found")
+
+    monkeypatch.setattr(render_mujoco_warp.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="uv is not installed on render-host"):
+        render_mujoco_warp.setup_remote("render-host", force=True)
+
+
+def test_mitsuba_and_ovrtx_setup_distinguish_ssh_exit_255(monkeypatch):
+    from mjrender.backends import mitsuba as render_mitsuba
+    from mjrender.backends import ovrtx as render_ovrtx
+
+    def fake_probe(host, command):
+        return subprocess.CompletedProcess([host, command], 255, stdout="", stderr="Host down")
+
+    monkeypatch.setattr(render_mitsuba, "_ssh_probe", fake_probe)
+    monkeypatch.setattr(render_ovrtx, "_ssh_probe", fake_probe)
+    with pytest.raises(RuntimeError, match="Could not connect to render-host over SSH"):
+        render_mitsuba.setup_remote("render-host")
+    with pytest.raises(RuntimeError, match="Could not connect to render-host over SSH"):
+        render_ovrtx.setup_remote("render-host")

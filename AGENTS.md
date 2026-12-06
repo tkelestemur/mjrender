@@ -17,6 +17,7 @@ another renderer.
 
 ## Repository layout
 
+- `src/mjrender/engine.py`: zero-copy batched `mujoco_warp` GPU renderer API (`create_renderer`, `render`, `step_and_render`, `to_dlpack`, `read_host`).
 - `src/mjrender/scene.py`: canonical `MjSpec` scene, materials, lights, and trajectories.
 - `src/mjrender/scene_bundle.py`, `geometry.py`: renderer-neutral scene export and mesh helpers.
 - `src/mjrender/registry.py`: single source of truth for backend names, modules, titles, and capabilities.

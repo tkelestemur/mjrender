@@ -331,6 +331,9 @@ def setup_remote(host: str = DEFAULT_HOST, force: bool = False) -> dict[str, obj
 
     uv_probe = _ssh_probe(host, UV_DISCOVERY_SCRIPT)
     if uv_probe.returncode != 0:
+        if uv_probe.returncode == 255:
+            detail = uv_probe.stderr.strip() or "SSH connection failed"
+            raise RuntimeError(f"Could not connect to {host} over SSH: {detail}")
         raise RuntimeError(
             f"uv is not installed on {host}. Install it with: "
             f"ssh {host} 'curl -LsSf https://astral.sh/uv/install.sh | sh'"
@@ -1048,11 +1051,10 @@ def _remote_stream_frames(
         expected_magic = STREAM_MAGIC_AOV if normalized_aovs else STREAM_MAGIC
         if handshake != expected_magic:
             stderr = _stderr_after_exit(process)
-            raise RuntimeError(
-                "ovrtx worker ended before its stream handshake:\n"
-                + handshake.decode(errors="replace")
-                + stderr[-12000:]
-            )
+            detail = (handshake.decode(errors="replace") + stderr[-12000:]).strip()
+            if not detail:
+                detail = f"worker/SSH exited with status {process.returncode} and no stderr output"
+            raise RuntimeError("ovrtx worker ended before its stream handshake:\n" + detail)
         expected = width * height * 3
         while True:
             length_bytes = process.stdout.read(4)

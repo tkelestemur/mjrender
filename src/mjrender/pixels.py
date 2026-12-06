@@ -39,6 +39,153 @@ def packed_rgb(
 
 
 @wp.kernel
+def packed_rgb_native(
+    packed: wp.array2d[wp.uint32],
+    offsets: wp.array[wp.int32],
+    cameras: wp.array[wp.int32],
+    ncam: int,
+    width: int,
+    exposure: float,
+    output: wp.array4d[wp.uint8],
+):
+    """Unpack native-resolution (supersample=1) packed RGB into (nworld*ncam, H, W, 3)."""
+    world, cam_slot, y, x = wp.tid()
+    camera = cameras[cam_slot]
+    value = packed[world, offsets[camera] + y * width + x]
+    slot = world * ncam + cam_slot
+    r = float((value >> wp.uint32(16)) & wp.uint32(255)) * exposure
+    g = float((value >> wp.uint32(8)) & wp.uint32(255)) * exposure
+    b = float(value & wp.uint32(255)) * exposure
+    output[slot, y, x, 0] = _byte(r)
+    output[slot, y, x, 1] = _byte(g)
+    output[slot, y, x, 2] = _byte(b)
+
+
+@wp.kernel
+def packed_rgb_native_unit(
+    packed: wp.array2d[wp.uint32],
+    offsets: wp.array[wp.int32],
+    cameras: wp.array[wp.int32],
+    ncam: int,
+    width: int,
+    output: wp.array4d[wp.uint8],
+):
+    """Pure integer unpack for native-resolution RGB when exposure == 1.0."""
+    world, cam_slot, y, x = wp.tid()
+    camera = cameras[cam_slot]
+    value = packed[world, offsets[camera] + y * width + x]
+    slot = world * ncam + cam_slot
+    output[slot, y, x, 0] = wp.uint8((value >> wp.uint32(16)) & wp.uint32(255))
+    output[slot, y, x, 1] = wp.uint8((value >> wp.uint32(8)) & wp.uint32(255))
+    output[slot, y, x, 2] = wp.uint8(value & wp.uint32(255))
+
+
+@wp.kernel
+def packed_rgb_batch(
+    packed: wp.array2d[wp.uint32],
+    offsets: wp.array[wp.int32],
+    cameras: wp.array[wp.int32],
+    ncam: int,
+    render_width: int,
+    supersample: int,
+    exposure: float,
+    output: wp.array4d[wp.uint8],
+):
+    """Box-filtered supersampled unpack into (nworld*ncam, H, W, 3)."""
+    world, cam_slot, y, x = wp.tid()
+    camera = cameras[cam_slot]
+    base = offsets[camera]
+    slot = world * ncam + cam_slot
+    color = wp.vec3(0.0)
+    for sy in range(supersample):
+        row = base + (y * supersample + sy) * render_width + x * supersample
+        for sx in range(supersample):
+            value = packed[world, row + sx]
+            r = float((value >> wp.uint32(16)) & wp.uint32(255)) * exposure
+            g = float((value >> wp.uint32(8)) & wp.uint32(255)) * exposure
+            b = float(value & wp.uint32(255)) * exposure
+            color[0] += float(_byte(r))
+            color[1] += float(_byte(g))
+            color[2] += float(_byte(b))
+    inv = 1.0 / float(supersample * supersample)
+    output[slot, y, x, 0] = _byte(color[0] * inv)
+    output[slot, y, x, 1] = _byte(color[1] * inv)
+    output[slot, y, x, 2] = _byte(color[2] * inv)
+
+
+@wp.kernel
+def extract_depth_batch(
+    depth_data: wp.array2d[float],
+    offsets: wp.array[wp.int32],
+    cameras: wp.array[wp.int32],
+    ncam: int,
+    render_width: int,
+    supersample: int,
+    output: wp.array3d[float],
+):
+    """Extract per-camera metric depth into (nworld*ncam, H, W) float32 on device."""
+    world, cam_slot, y, x = wp.tid()
+    camera = cameras[cam_slot]
+    pixel = offsets[camera] + (y * supersample) * render_width + x * supersample
+    output[world * ncam + cam_slot, y, x] = depth_data[world, pixel]
+
+
+@wp.kernel
+def extract_seg_batch(
+    seg_data: wp.array2d[wp.vec2i],
+    offsets: wp.array[wp.int32],
+    cameras: wp.array[wp.int32],
+    ncam: int,
+    render_width: int,
+    supersample: int,
+    output: wp.array4d[wp.int32],
+):
+    """Extract per-camera segmentation (geom_id, body_id) into (nworld*ncam, H, W, 2)."""
+    world, cam_slot, y, x = wp.tid()
+    camera = cameras[cam_slot]
+    pixel = offsets[camera] + (y * supersample) * render_width + x * supersample
+    seg = seg_data[world, pixel]
+    slot = world * ncam + cam_slot
+    output[slot, y, x, 0] = seg[0]
+    output[slot, y, x, 1] = seg[1]
+
+
+@wp.kernel
+def transform_mesh_vertices(
+    local_vertices: wp.array[wp.vec3],
+    geom_xpos: wp.array2d[wp.vec3],
+    geom_xmat: wp.array2d[wp.mat33],
+    world_id: int,
+    geom_id: int,
+    out_vertices: wp.array[float],
+):
+    """Transform local mesh vertices into world space directly on GPU for DLPack renderers."""
+    i = wp.tid()
+    v = geom_xmat[world_id, geom_id] * local_vertices[i] + geom_xpos[world_id, geom_id]
+    base = i * 3
+    out_vertices[base + 0] = v[0]
+    out_vertices[base + 1] = v[1]
+    out_vertices[base + 2] = v[2]
+
+
+@wp.kernel
+def transform_mesh_normals(
+    local_normals: wp.array[wp.vec3],
+    geom_xmat: wp.array2d[wp.mat33],
+    world_id: int,
+    geom_id: int,
+    out_normals: wp.array[float],
+):
+    """Rotate local vertex normals into world space directly on GPU for DLPack renderers."""
+    i = wp.tid()
+    n = geom_xmat[world_id, geom_id] * local_normals[i]
+    base = i * 3
+    out_normals[base + 0] = n[0]
+    out_normals[base + 1] = n[1]
+    out_normals[base + 2] = n[2]
+
+
+@wp.kernel
 def gamma_rgb(source: wp.array3d[wp.uint8], gamma: float, output: wp.array3d[wp.uint8]):
     y, x, channel = wp.tid()
     output[y, x, channel] = _byte(wp.pow(float(source[y, x, channel]) / 255.0, gamma) * 255.0)

@@ -48,6 +48,35 @@ uv run mjrender status
 
 Frozen remote environments live in [`runtime/`](runtime/).
 
+## Python API (zero-copy `mujoco_warp`)
+
+Attach a batched GPU renderer directly to an existing `mujoco_warp` simulation with
+CUDA-graph physics stepping and zero-copy DLPack outputs:
+
+```python
+import mujoco_warp as mjw
+import warp as wp
+import mjrender
+from mjrender.scene import create_model_and_data
+
+model, host_data = create_model_and_data(128, 128)
+warp_model = mjw.put_model(model)
+warp_data = mjw.put_data(model, host_data, nworld=256)
+
+renderer = mjrender.create_renderer(
+    model,
+    warp_model,
+    warp_data,
+    backend="warp-optix",
+    width=128,
+    height=128,
+    render_depth=True,
+)
+obs = mjrender.step_and_render(renderer, n_substeps=1)
+rgb_dlpack = mjrender.to_dlpack(obs["rgb"])  # (256, 128, 128, 3) uint8 on GPU
+depth_dlpack = mjrender.to_dlpack(obs["depth"])  # (256, 128, 128) float32 view on GPU
+```
+
 ## Usage
 
 All backends share `still`, `live`, `record`, and `benchmark` subcommands (default `1280x720`):
@@ -73,6 +102,7 @@ uv run mjrender-throughput --host render-host
 
 ## Documentation
 
+- [L4 Physics + Rendering Benchmarks & Optimization Notes](BENCHMARK.md)
 - [Backend parity & intentional differences](docs/backend-parity.md)
 - [Benchmarking & multi-GPU throughput](docs/benchmarking.md)
 - [Optional Cosmos 3 generative post-processing](docs/cosmos3.md)

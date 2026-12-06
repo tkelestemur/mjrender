@@ -206,6 +206,9 @@ def setup_remote(host: str = DEFAULT_HOST, force: bool = False) -> dict[str, obj
 
     uv_probe = _ssh_probe(host, UV_DISCOVERY_SCRIPT)
     if uv_probe.returncode != 0:
+        if uv_probe.returncode == 255:
+            detail = uv_probe.stderr.strip() or "SSH connection failed"
+            raise RuntimeError(f"Could not connect to {host} over SSH: {detail}")
         raise RuntimeError(
             f"uv is not installed on {host}. Install it with: "
             f"ssh {host} 'curl -LsSf https://astral.sh/uv/install.sh | sh'"
@@ -1154,16 +1157,55 @@ def _worker_build_scene(mi, bundle_path: Path):
     scene = mi.load_dict(scene_description, optimize=False)
     parameters = mi.traverse(scene)
     geometry = np.load(bundle_path.parent / bundle["geometry"])
-    denoiser = (
-        mi.OptixDenoiser(
+    denoiser = None
+    if bundle["denoise"]:
+        if not Path("/usr/share/nvidia/nvoptix.bin").is_file():
+            raise RuntimeError(
+                "Mitsuba OptiX denoiser requires /usr/share/nvidia/nvoptix.bin on the host GPU "
+                "driver; mount the NVIDIA OptiX denoiser weights or disable denoising."
+            )
+        denoiser = mi.OptixDenoiser(
             [bundle["width"], bundle["height"]],
             True,
             True,
             False,
         )
-        if bundle["denoise"]
-        else None
-    )
+    import warp as wp
+
+    from mjrender.pixels import pixel_device, rgb_buffer, rgb_host_buffer
+
+    device = pixel_device()
+    gpu_shapes: dict[str, dict[str, object]] = {}
+    for shape in bundle["shapes"]:
+        if shape["kind"] == "plane":
+            continue
+        vertices_np = np.ascontiguousarray(geometry[shape["vertices"]], dtype=np.float32)
+        entry: dict[str, object] = {
+            "local_vertices": wp.array(vertices_np, dtype=wp.vec3, device=device),
+            "out_vertices": wp.empty(vertices_np.size, dtype=wp.float32, device=device),
+            "vertex_count": int(vertices_np.shape[0]),
+            "local_normals": None,
+            "out_normals": None,
+            "normal_count": 0,
+        }
+        normal_key = f"{shape['parameter']}.vertex_normals"
+        if shape["smooth"] and normal_key in parameters:
+            normals_np = np.ascontiguousarray(geometry[shape["normals"]], dtype=np.float32)
+            entry["local_normals"] = wp.array(normals_np, dtype=wp.vec3, device=device)
+            entry["out_normals"] = wp.empty(normals_np.size, dtype=wp.float32, device=device)
+            entry["normal_count"] = int(normals_np.shape[0])
+        gpu_shapes[shape["parameter"]] = entry
+
+    shape_count = len(bundle["shapes"])
+    tonemap_output = rgb_buffer(int(bundle["width"]), int(bundle["height"]), device=device)
+    initial_transforms: dict[str, tuple[tuple[float, ...], tuple[tuple[float, ...], ...]]] = {}
+    for shape, transform in zip(bundle["shapes"], first_frame["transforms"], strict=True):
+        if shape["kind"] == "plane":
+            continue
+        initial_transforms[shape["parameter"]] = (
+            tuple(float(v) for v in transform["position"]),
+            tuple(tuple(float(v) for v in row) for row in transform["rotation"]),
+        )
     return {
         "bundle": bundle,
         "manifest": manifest,
@@ -1171,6 +1213,13 @@ def _worker_build_scene(mi, bundle_path: Path):
         "parameters": parameters,
         "geometry": geometry,
         "denoiser": denoiser,
+        "device": device,
+        "gpu_shapes": gpu_shapes,
+        "geom_xpos": wp.empty((1, shape_count), dtype=wp.vec3, device=device),
+        "geom_xmat": wp.empty((1, shape_count), dtype=wp.mat33, device=device),
+        "last_transforms": initial_transforms,
+        "tonemap_output": tonemap_output,
+        "tonemap_host": rgb_host_buffer(tonemap_output),
         # Mitsuba's path tracer always evaluates emitter visibility and has no
         # per-emitter shadow switch. Retain the canonical flags so this explicit
         # backend limitation is inspectable instead of silently losing metadata.
@@ -1179,35 +1228,86 @@ def _worker_build_scene(mi, bundle_path: Path):
 
 
 def _worker_apply_frame(mi, runtime, index: int) -> None:
+    import warp as wp
+
+    from mjrender.pixels import transform_mesh_normals, transform_mesh_vertices
+
     manifest = runtime["manifest"]
     frame = manifest["frames"][index]
     parameters = runtime["parameters"]
-    geometry = runtime["geometry"]
-    for shape, transform in zip(runtime["bundle"]["shapes"], frame["transforms"], strict=True):
+    shapes = runtime["bundle"]["shapes"]
+    device = runtime["device"]
+    gpu_shapes = runtime["gpu_shapes"]
+    last_transforms = runtime["last_transforms"]
+
+    positions = np.empty((1, len(shapes), 3), dtype=np.float32)
+    rotations = np.empty((1, len(shapes), 3, 3), dtype=np.float32)
+    dirty_indices: list[int] = []
+    for geom_index, (shape, transform) in enumerate(zip(shapes, frame["transforms"], strict=True)):
         if shape["kind"] == "plane":
             continue
-        rotation = np.asarray(transform["rotation"], dtype=np.float32)
-        position = np.asarray(transform["position"], dtype=np.float32)
-        vertices = np.asarray(geometry[shape["vertices"]], dtype=np.float32)
-        world_vertices = vertices @ rotation.T + position
-        parameters[f"{shape['parameter']}.vertex_positions"] = world_vertices.reshape(-1)
-        normal_key = f"{shape['parameter']}.vertex_normals"
-        if shape["smooth"] and normal_key in parameters:
-            normals = np.asarray(geometry[shape["normals"]], dtype=np.float32)
-            parameters[normal_key] = (normals @ rotation.T).reshape(-1)
+        pos = tuple(float(v) for v in transform["position"])
+        rot = tuple(tuple(float(v) for v in row) for row in transform["rotation"])
+        key = (pos, rot)
+        if last_transforms.get(shape["parameter"]) == key:
+            continue
+        last_transforms[shape["parameter"]] = key
+        positions[0, geom_index] = pos
+        rotations[0, geom_index] = rot
+        dirty_indices.append(geom_index)
+
+    if dirty_indices:
+        geom_xpos = runtime["geom_xpos"]
+        geom_xmat = runtime["geom_xmat"]
+        geom_xpos.assign(positions)
+        geom_xmat.assign(rotations)
+        for geom_index in dirty_indices:
+            shape = shapes[geom_index]
+            entry = gpu_shapes[shape["parameter"]]
+            wp.launch(
+                transform_mesh_vertices,
+                dim=entry["vertex_count"],
+                inputs=[entry["local_vertices"], geom_xpos, geom_xmat, 0, geom_index],
+                outputs=[entry["out_vertices"]],
+                device=device,
+            )
+            if entry["local_normals"] is not None:
+                wp.launch(
+                    transform_mesh_normals,
+                    dim=entry["normal_count"],
+                    inputs=[entry["local_normals"], geom_xmat, 0, geom_index],
+                    outputs=[entry["out_normals"]],
+                    device=device,
+                )
+        if device.is_cuda:
+            wp.synchronize_device(device)
+        for geom_index in dirty_indices:
+            shape = shapes[geom_index]
+            entry = gpu_shapes[shape["parameter"]]
+            parameters[f"{shape['parameter']}.vertex_positions"] = mi.Float(entry["out_vertices"])
+            if entry["local_normals"] is not None:
+                parameters[f"{shape['parameter']}.vertex_normals"] = mi.Float(entry["out_normals"])
+
     parameters["sensor.to_world"] = mi.Transform4f(_worker_look_at(mi, frame["camera"]))
     parameters.update()
 
 
-def _worker_tonemap(image, exposure: float) -> np.ndarray:
+def _worker_tonemap(
+    image,
+    exposure: float,
+    *,
+    output=None,
+    host_buffer=None,
+) -> np.ndarray:
     import warp as wp
 
-    from mjrender.pixels import filmic_rgb, rgb_buffer
+    from mjrender.pixels import filmic_rgb, read_rgb, rgb_buffer
 
     # DLPack shares the CUDA tensor, including stream ordering, without float readback.
     source = wp.from_dlpack(image)
     height, width = source.shape[:2]
-    output = rgb_buffer(width, height, device=source.device)
+    if output is None:
+        output = rgb_buffer(width, height, device=source.device)
     wp.launch(
         filmic_rgb,
         dim=(height, width),
@@ -1215,6 +1315,8 @@ def _worker_tonemap(image, exposure: float) -> np.ndarray:
         outputs=[output],
         device=source.device,
     )
+    if host_buffer is not None:
+        return read_rgb(output, host_buffer).copy()
     return output.numpy()
 
 
@@ -1234,7 +1336,12 @@ def _worker_render_frame(mi, runtime, index: int) -> np.ndarray:
         )
     else:
         image = image[:, :, :3]
-    return _worker_tonemap(image, bundle["tone_exposure"])
+    return _worker_tonemap(
+        image,
+        bundle["tone_exposure"],
+        output=runtime["tonemap_output"],
+        host_buffer=runtime["tonemap_host"],
+    )
 
 
 def _worker_import_mitsuba():

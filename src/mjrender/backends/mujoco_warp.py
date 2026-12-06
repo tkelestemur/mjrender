@@ -38,7 +38,7 @@ from mjrender.media import (
     write_png,
     write_video,
 )
-from mjrender.pixels import packed_rgb, read_rgb, rgb_host_buffer
+from mjrender.pixels import packed_rgb, packed_rgb_native, read_rgb, rgb_host_buffer
 from mjrender.processes import terminate_and_reap
 from mjrender.remote import (
     UV_DISCOVERY_SCRIPT,
@@ -291,6 +291,9 @@ def setup_remote(
         timeout=15.0,
     )
     if uv_probe.returncode != 0:
+        if uv_probe.returncode == 255:
+            detail = uv_probe.stderr.strip() or "SSH connection failed"
+            raise RuntimeError(f"Could not connect to {host} over SSH: {detail}")
         raise RuntimeError(
             f"uv is not installed on {host}. Install it with: "
             f"ssh {host} 'curl -LsSf https://astral.sh/uv/install.sh | sh'"
@@ -419,7 +422,8 @@ def create_renderer(
     )
     _check_ray_backend(render_context, ray_backend)
     rgb = wp.empty((1, height, width, 3), dtype=wp.uint8)
-    return {
+    camera_indices_wp = wp.array([0], dtype=wp.int32, device=device)
+    context: dict[str, object] = {
         "model": model,
         "host_data": host_data,
         "warp_model": warp_model,
@@ -427,6 +431,7 @@ def create_renderer(
         "render_context": render_context,
         "rgb": rgb,
         "rgb_host": rgb_host_buffer(rgb),
+        "camera_indices_wp": camera_indices_wp,
         "device": device,
         "width": width,
         "height": height,
@@ -434,7 +439,54 @@ def create_renderer(
         "render_height": render_height,
         "supersample": supersample,
         "ray_backend": ray_backend,
+        "render_graph": None,
     }
+    if wp.get_device(device).is_cuda:
+        _run_warp_render_steps(context)
+        wp.synchronize_device(device)
+        try:
+            with wp.ScopedDevice(device), wp.ScopedCapture() as capture:
+                _run_warp_render_steps(context)
+            context["render_graph"] = capture.graph
+        except Exception:
+            context["render_graph"] = None
+    return context
+
+
+def _run_warp_render_steps(context: dict[str, object]) -> None:
+    mjw.refit_bvh(context["warp_model"], context["warp_data"], context["render_context"])
+    mjw.render(context["warp_model"], context["warp_data"], context["render_context"])
+    rc = context["render_context"]
+    if context["supersample"] == 1:
+        wp.launch(
+            packed_rgb_native,
+            dim=(1, 1, context["height"], context["width"]),
+            inputs=[
+                rc.rgb_data,
+                rc.rgb_adr,
+                context["camera_indices_wp"],
+                1,
+                context["width"],
+                WARP_EXPOSURE_SCALE,
+            ],
+            outputs=[context["rgb"]],
+            device=context["device"],
+        )
+    else:
+        wp.launch(
+            packed_rgb,
+            dim=(1, context["height"], context["width"]),
+            inputs=[
+                rc.rgb_data,
+                rc.rgb_adr,
+                0,
+                context["render_width"],
+                context["supersample"],
+                WARP_EXPOSURE_SCALE,
+            ],
+            outputs=[context["rgb"]],
+            device=context["device"],
+        )
 
 
 def _copy_kinematics_to_warp(context: dict[str, object]) -> None:
@@ -457,23 +509,12 @@ def _copy_kinematics_to_warp(context: dict[str, object]) -> None:
 def render_context_frame(context: dict[str, object], time_s: float = 0.0) -> np.ndarray:
     set_scene_time(context["model"], context["host_data"], time_s)
     _copy_kinematics_to_warp(context)
-    mjw.refit_bvh(context["warp_model"], context["warp_data"], context["render_context"])
-    mjw.render(context["warp_model"], context["warp_data"], context["render_context"])
-    rc = context["render_context"]
-    wp.launch(
-        packed_rgb,
-        dim=(1, context["height"], context["width"]),
-        inputs=[
-            rc.rgb_data,
-            rc.rgb_adr,
-            0,
-            context["render_width"],
-            context["supersample"],
-            WARP_EXPOSURE_SCALE,
-        ],
-        outputs=[context["rgb"]],
-        device=context["device"],
-    )
+    graph = context.get("render_graph")
+    if graph is not None:
+        with wp.ScopedDevice(context["device"]):
+            wp.capture_launch(graph)
+    else:
+        _run_warp_render_steps(context)
     return read_rgb(context["rgb"], context["rgb_host"])[0]
 
 
