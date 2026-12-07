@@ -27,7 +27,7 @@ from mjrender.pixels import (
 )
 
 DEFAULT_WARP_EXPOSURE = 0.42
-_SUPPORTED_BACKENDS = ("warp", "warp-optix")
+_SUPPORTED_BACKENDS = ("warp", "warp-optix", "ovrtx")
 
 
 def _resolve_cameras(model: mujoco.MjModel, cameras: Sequence[int | str] | None) -> list[int]:
@@ -193,8 +193,35 @@ def create_renderer(
     enabled_geom_groups: Sequence[int] = (0, 1, 2),
     capture_graph: bool = True,
     capture_physics_graph: bool = True,
+    render_mode: str = "minimal",
+    samples: int = 1,
+    denoise: bool = False,
+    max_bounces: int = 1,
+    env_spacing: float = 8.0,
 ) -> dict[str, object]:
     """Create a zero-copy GPU renderer attached directly to an existing mujoco_warp state."""
+    if backend == "ovrtx":
+        from mjrender.ovrtx_engine import create_ovrtx_renderer
+
+        camera_ids = _resolve_cameras(model, cameras)
+        if len(camera_ids) != 1:
+            raise ValueError("backend='ovrtx' currently supports a single camera per world")
+        return create_ovrtx_renderer(
+            model,
+            warp_model,
+            warp_data,
+            width=width,
+            height=height,
+            camera_id=camera_ids[0],
+            render_mode=render_mode,
+            use_shadows=use_shadows,
+            samples=samples,
+            denoise=denoise,
+            max_bounces=max_bounces,
+            env_spacing=env_spacing,
+            enabled_geom_groups=enabled_geom_groups,
+            capture_physics_graph=capture_physics_graph,
+        )
     if supersample < 1:
         raise ValueError("supersample must be at least 1")
     if not (render_rgb or render_depth or render_seg):
@@ -323,6 +350,10 @@ def create_renderer(
 
 def render(renderer: dict[str, object], *, sync: bool = False) -> dict[str, wp.array]:
     """Render the current GPU ``warp_data`` state in place with zero host copies."""
+    if renderer.get("backend") == "ovrtx":
+        from mjrender.ovrtx_engine import render_ovrtx
+
+        return render_ovrtx(renderer, sync=sync)
     device = renderer["device"]
     with wp.ScopedDevice(device):
         graph = renderer["render_graph"]
@@ -352,6 +383,15 @@ def step_and_render(
     warp_data = renderer["warp_data"]
 
     with wp.ScopedDevice(device):
+        if renderer.get("backend") == "ovrtx":
+            for _ in range(n_substeps):
+                if step_graph is not None:
+                    wp.capture_launch(step_graph)
+                else:
+                    mjw.step(warp_model, warp_data)
+            from mjrender.ovrtx_engine import render_ovrtx
+
+            return render_ovrtx(renderer, sync=sync)
         if n_substeps == 1 and fused_graph is not None:
             wp.capture_launch(fused_graph)
         else:
@@ -370,6 +410,14 @@ def step_and_render(
         if sync and device.is_cuda:
             wp.synchronize_device(device)
     return _outputs_dict(renderer)
+
+
+def destroy_renderer(renderer: dict[str, object]) -> None:
+    """Release backend-owned native resources (required for ``ovrtx``)."""
+    if renderer.get("backend") == "ovrtx":
+        from mjrender.ovrtx_engine import destroy_ovrtx_renderer
+
+        destroy_ovrtx_renderer(renderer)
 
 
 def to_dlpack(array: wp.array):

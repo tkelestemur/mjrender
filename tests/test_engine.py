@@ -9,11 +9,14 @@ import warp as wp
 
 import mjrender
 from mjrender.pixels import (
+    pack_point_instancer_poses,
+    pack_usd_world_matrices,
     packed_rgb_batch,
     packed_rgb_native,
     packed_rgb_native_unit,
     transform_mesh_normals,
     transform_mesh_vertices,
+    untile_rgba_to_rgb,
 )
 from mjrender.scene import create_model_and_data
 
@@ -162,3 +165,79 @@ def test_transform_mesh_kernels_match_numpy():
         out_v.numpy().reshape(-1, 3), verts @ rot[0, 0].T + pos[0, 0], atol=1e-6
     )
     np.testing.assert_allclose(out_n.numpy().reshape(-1, 3), norms @ rot[0, 0].T, atol=1e-6)
+
+
+def test_pack_point_instancer_and_untile_kernels():
+    wp.init()
+    pos = np.array([[[1.0, 2.0, 3.0]], [[4.0, 5.0, 6.0]]], dtype=np.float32)
+    quat = np.array([[[1.0, 0.0, 0.0, 0.0]], [[0.7071, 0.0, 0.0, 0.7071]]], dtype=np.float32)
+    dyn = np.array([0], dtype=np.int32)
+    offsets = np.array([[0.0, 0.0, 0.0], [8.0, 0.0, 0.0]], dtype=np.float32)
+
+    out_pos = wp.empty((2, 3), dtype=wp.float32, device="cpu")
+    out_quat = wp.empty((2, 4), dtype=wp.float16, device="cpu")
+    wp.launch(
+        pack_point_instancer_poses,
+        dim=(2, 1),
+        inputs=[
+            wp.array(pos, dtype=wp.vec3, device="cpu"),
+            wp.array(quat, dtype=wp.quat, device="cpu"),
+            wp.array(dyn, dtype=wp.int32, device="cpu"),
+            wp.array(offsets, dtype=wp.vec3, device="cpu"),
+        ],
+        outputs=[out_pos, out_quat],
+        device="cpu",
+    )
+    np.testing.assert_allclose(out_pos.numpy(), [[1.0, 2.0, 3.0], [12.0, 5.0, 6.0]], atol=1e-5)
+    np.testing.assert_allclose(
+        out_quat.numpy().astype(np.float32),
+        [[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.7071, 0.7071]],
+        atol=2e-3,
+    )
+
+    out_mat = wp.empty((2, 4, 4), dtype=wp.float64, device="cpu")
+    wp.launch(
+        pack_usd_world_matrices,
+        dim=(2, 1),
+        inputs=[
+            wp.array(pos, dtype=wp.vec3, device="cpu"),
+            wp.array(quat, dtype=wp.quat, device="cpu"),
+            wp.array(dyn, dtype=wp.int32, device="cpu"),
+            wp.array(offsets, dtype=wp.vec3, device="cpu"),
+        ],
+        outputs=[out_mat],
+        device="cpu",
+    )
+    np.testing.assert_allclose(
+        out_mat.numpy()[0],
+        np.eye(4) + np.array([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [1, 2, 3, 0]]),
+        atol=1e-5,
+    )
+
+    # Test 2x1 tiled RGBA -> (2, 2, 2, 3) RGB untile
+    tiled = np.zeros((2, 4, 4), dtype=np.uint8)
+    tiled[:, :2, :3] = [10, 20, 30]
+    tiled[:, 2:, :3] = [40, 50, 60]
+    out_rgb = wp.empty((2, 2, 2, 3), dtype=wp.uint8, device="cpu")
+    wp.launch(
+        untile_rgba_to_rgb,
+        dim=(2, 2, 2),
+        inputs=[wp.array(tiled, dtype=wp.uint8, device="cpu"), 2, 2, 2],
+        outputs=[out_rgb],
+        device="cpu",
+    )
+    assert np.all(out_rgb.numpy()[0] == [10, 20, 30])
+    assert np.all(out_rgb.numpy()[1] == [40, 50, 60])
+
+
+def test_ovrtx_point_instancer_stage_builder(tmp_path):
+    from mjrender.ovrtx_engine import build_instanced_stage
+
+    model, data = create_model_and_data(64, 64)
+    info = build_instanced_stage(
+        tmp_path, model, data, nworld=4, width=64, height=64, camera_id=0, render_mode="minimal"
+    )
+    assert info["stage_path"].is_file()
+    assert (info["cols"], info["rows"]) == (2, 2)
+    assert len(info["dyn_geom_ids"]) == 21
+    assert info["render_mode_token"] == "MinimalRendering"

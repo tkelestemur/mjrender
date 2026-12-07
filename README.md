@@ -32,7 +32,7 @@ uv run mjrender still --backend opengl --output outputs/opengl.png
 | `warp` | Local CUDA/CPU, or SSH (`--remote-warp`) | Direct-light Warp renderer; GPU RGB8 readback |
 | `warp-optix` | Remote Linux CUDA/OptiX over SSH | Requires NVIDIA driver R590+ (OptiX 9.1) |
 | `blender` | Local external Blender 5.3 subprocess | Set `BLENDER_BIN` if not in default path |
-| `ovrtx` | Remote Linux RTX over SSH | `pathtraced` / `realtime` modes + AOVs (`libopengl0` on Ubuntu) |
+| `ovrtx` | Remote Linux RTX over SSH | `pathtraced` / `realtime` / `minimal` modes + AOVs (`libopengl0` on Ubuntu) |
 | `mitsuba` | Remote Linux CUDA/OptiX over SSH | 12-bounce CUDA path tracer with guided denoising |
 
 To prepare remote Linux GPU workers (`uv` and `rsync` required on the host):
@@ -50,8 +50,8 @@ Frozen remote environments live in [`runtime/`](runtime/).
 
 ## Python API (zero-copy `mujoco_warp`)
 
-Attach a batched GPU renderer directly to an existing `mujoco_warp` simulation with
-CUDA-graph physics stepping and zero-copy DLPack outputs:
+Attach a batched GPU renderer (`backend="warp"`, `"warp-optix"`, or `"ovrtx"`) directly to an
+existing `mujoco_warp` simulation with CUDA-graph physics stepping and zero-copy DLPack outputs:
 
 ```python
 import mujoco_warp as mjw
@@ -102,7 +102,7 @@ uv run mjrender-throughput --host render-host
 
 ## Documentation
 
-- [L4 Physics + Rendering Benchmarks & Optimization Notes](BENCHMARK.md)
+- [L4 & RTX PRO 6000 Physics + Rendering Benchmarks](BENCHMARK.md)
 - [Backend parity & intentional differences](docs/backend-parity.md)
 - [Benchmarking & multi-GPU throughput](docs/benchmarking.md)
 - [Optional Cosmos 3 generative post-processing](docs/cosmos3.md)

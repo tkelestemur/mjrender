@@ -74,6 +74,7 @@ RENDER_MODE_TOKENS = {
     # ovrtx 0.4's generated USD schema documents the spaced spelling, but the
     # live renderer rejects it and explicitly selects this runtime token.
     "realtime": "RealTimePathTracing",
+    "minimal": "MinimalRendering",
 }
 RENDER_MODE_ALIASES = {
     "pathtraced": "pathtraced",
@@ -90,6 +91,11 @@ RENDER_MODE_ALIASES = {
     "real-timepath-tracing": "realtime",
     "RealTimePathTracing": "realtime",
     "Real-Time Path-Tracing": "realtime",
+    "minimal": "minimal",
+    "minimalrendering": "minimal",
+    "minimal_rendering": "minimal",
+    "minimal-rendering": "minimal",
+    "MinimalRendering": "minimal",
 }
 AOV_RENDER_VARS = {
     "depth": ("DistanceToImagePlaneSD",),
@@ -308,6 +314,10 @@ rm -rf "$old"
 install -d -m 700 "$old"
 if [ -e "$root/source" ]; then mv "$root/source" "$old/source"; fi
 if [ -e "$root/runtime" ]; then mv "$root/runtime" "$old/runtime"; fi
+if [ -e "$incoming/third_party" ]; then
+  if [ -e "$root/third_party" ]; then mv "$root/third_party" "$old/third_party"; fi
+  mv "$incoming/third_party" "$root/third_party"
+fi
 mv "$incoming/source" "$root/source"
 mv "$incoming/runtime" "$root/runtime"
 rmdir "$incoming"
@@ -363,6 +373,20 @@ def setup_remote(host: str = DEFAULT_HOST, force: bool = False) -> dict[str, obj
                 excludes=(".venv", "__pycache__"),
             )
         )
+        third_party = PROJECT_ROOT / "third_party"
+        if third_party.is_dir():
+            run_ssh(
+                host,
+                "umask 077; install -d -m 700 "
+                f'"$HOME/{REMOTE_ROOT}/.uploads/{upload_id}/third_party"',
+            )
+            _run(
+                rsync_command(
+                    f"{third_party}/",
+                    rsync_remote(host, f"{remote_upload}/third_party/"),
+                    delete=True,
+                )
+            )
         completed = subprocess.run(
             ssh_command(host, "bash -s"),
             input=_remote_install_script(upload_id, force),
@@ -650,6 +674,23 @@ def _write_floor_checker(destination: Path) -> Path:
     return output
 
 
+def _transform_property_line(frames, transform_at_frame) -> str:
+    first = transform_at_frame(frames[0])
+    first_matrix = _matrix(first["position"], first["rotation"])
+    is_static = all(
+        np.allclose(
+            _matrix(transform_at_frame(frame)["position"], transform_at_frame(frame)["rotation"]),
+            first_matrix,
+            atol=1e-9,
+        )
+        for frame in frames[1:]
+    )
+    if is_static:
+        return f"matrix4d xformOp:transform = {_format_matrix(first_matrix)}"
+    samples = _time_sampled_transforms(frames, transform_at_frame)
+    return f"matrix4d xformOp:transform.timeSamples = {samples}"
+
+
 def _time_sampled_transforms(frames, transform_at_frame) -> str:
     lines = []
     for index, frame in enumerate(frames, start=1):
@@ -777,7 +818,7 @@ def Xform "World" {
         stream.write('    }\n    def Xform "Geometry" {\n')
         for index, geom in enumerate(manifest["geoms"]):
             identifier = f"Geom_{index:03d}_{_usd_identifier(geom['name'])}"
-            transform_samples = _time_sampled_transforms(
+            transform_line = _transform_property_line(
                 manifest["frames"], lambda frame, i=index: frame["transforms"][i]
             )
             semantic_metadata = ""
@@ -799,7 +840,7 @@ def Xform "World" {
                 )
             stream.write(
                 f"""        {xform_header}{semantic_metadata}
-            matrix4d xformOp:transform.timeSamples = {transform_samples}
+            {transform_line}
             uniform token[] xformOpOrder = ["xformOp:transform"]
 """
             )
@@ -892,6 +933,10 @@ def Scope "Render" {{
         int omni:rtx:pt:limits:extraSpecularAndTransmissiveBounces = 0
         int omni:rtx:rtpt:maxBounces = 8
         int omni:rtx:rtpt:extraSpecularAndTransmissiveBounces = 0
+        int omni:rtx:minimal:mode = 3
+        bool omni:rtx:minimal:castShadows = true
+        bool omni:rtx:minimal:useMinimalPipeline = true
+        int omni:rtx:minimal:dlss:mode = 0
         def RenderVar "LdrColor" {{
             string sourceName = "LdrColor"
         }}
@@ -1816,17 +1861,19 @@ def benchmark(
     }
 
 
-def _map_rgb(frame, path: str) -> np.ndarray:
+def _map_rgb(frame, path: str, *, output=None, host_buffer=None) -> np.ndarray:
     import ovrtx
     import warp as wp
 
-    from mjrender.pixels import copy_rgb, rgb_buffer
+    from mjrender.pixels import copy_rgb, read_rgb, rgb_buffer
 
+    wp.init()
     mapping = frame.render_vars[path].map(device=ovrtx.Device.CUDA)
     try:
         source = wp.from_dlpack(mapping)
         height, width = source.shape[:2]
-        output = rgb_buffer(width, height, device=source.device)
+        if output is None:
+            output = rgb_buffer(width, height, device=source.device)
         wp.launch(
             copy_rgb,
             dim=output.shape,
@@ -1834,6 +1881,8 @@ def _map_rgb(frame, path: str) -> np.ndarray:
             outputs=[output],
             device=source.device,
         )
+        if host_buffer is not None:
+            return read_rgb(output, host_buffer).copy()
         return output.numpy()
     finally:
         mapping.unmap()
@@ -1948,6 +1997,8 @@ def _worker_frame(
     stage,
     ordinal: int,
     update_stage: bool = True,
+    rgb_output=None,
+    rgb_host=None,
 ) -> dict[str, object]:
     if update_stage:
         import ovstage
@@ -1965,12 +2016,28 @@ def _worker_frame(
         delta_time=1.0 / bundle["fps"],
         ordinal=ordinal,
     )
-    product = products[bundle["render_product"]]
-    if not product.frames:
-        raise RuntimeError("ovrtx returned no camera frame")
-    if index == 0:
-        print("[mjrender] mapping first LdrColor frame", flush=True)
-    rgb = _map_rgb(product.frames[0], f"{bundle['render_product']}/LdrColor")
+    try:
+        product = products[bundle["render_product"]]
+        if not product.frames:
+            raise RuntimeError("ovrtx returned no camera frame")
+        if index == 0:
+            print("[mjrender] mapping first LdrColor frame", flush=True)
+        rgb = (
+            _map_rgb(
+                product.frames[0],
+                f"{bundle['render_product']}/LdrColor",
+                output=rgb_output,
+                host_buffer=rgb_host,
+            )
+            if rgb_output is not None
+            else _map_rgb(
+                product.frames[0],
+                f"{bundle['render_product']}/LdrColor",
+            )
+        )
+    finally:
+        if hasattr(products, "release"):
+            products.release()
     expected_shape = (bundle["height"], bundle["width"], 3)
     if rgb.shape != expected_shape:
         raise RuntimeError(f"ovrtx RGB has shape {rgb.shape}; expected {expected_shape}")
@@ -1987,14 +2054,18 @@ def _worker_frame(
         delta_time=1.0 / bundle["fps"],
         ordinal=ordinal,
     )
-    annotation_product = annotation_products[bundle["annotation_product"]]
-    if not annotation_product.frames:
-        raise RuntimeError("ovrtx returned no annotation frame")
-    annotation_frame = annotation_product.frames[0]
-    mapped = {
-        name: _map_render_var(annotation_frame, f"{bundle['annotation_product']}/{name}")
-        for name in bundle["annotation_render_vars"]
-    }
+    try:
+        annotation_product = annotation_products[bundle["annotation_product"]]
+        if not annotation_product.frames:
+            raise RuntimeError("ovrtx returned no annotation frame")
+        annotation_frame = annotation_product.frames[0]
+        mapped = {
+            name: _map_render_var(annotation_frame, f"{bundle['annotation_product']}/{name}")
+            for name in bundle["annotation_render_vars"]
+        }
+    finally:
+        if hasattr(annotation_products, "release"):
+            annotation_products.release()
     if "depth" in aovs:
         outputs["depth"] = np.ascontiguousarray(mapped["DistanceToImagePlaneSD"][..., 0])
     if "normals" in aovs:
@@ -2065,6 +2136,11 @@ def _worker_main(arguments: list[str]) -> int:
             domains=ovstage.PopulationDomain.RENDERING,
         )
         stage.advance_write_floor(ordinal, ovstage.Scope.ALL).wait()
+        from mjrender.pixels import pixel_device, rgb_buffer, rgb_host_buffer
+
+        rgb_device = pixel_device()
+        rgb_output = rgb_buffer(int(bundle["width"]), int(bundle["height"]), device=rgb_device)
+        rgb_host = rgb_host_buffer(rgb_output)
         warmup_frames = 4 if bundle["render_mode"] == "PathTracing" else 2
         print(f"[mjrender] warming up {warmup_frames} frames", flush=True)
         first = None
@@ -2076,6 +2152,8 @@ def _worker_main(arguments: list[str]) -> int:
                 stage=stage,
                 ordinal=ordinal,
                 update_stage=False,
+                rgb_output=rgb_output,
+                rgb_host=rgb_host,
             )
         assert first is not None
         print("[mjrender] first frame complete", flush=True)
@@ -2095,6 +2173,8 @@ def _worker_main(arguments: list[str]) -> int:
                     index,
                     stage=stage,
                     ordinal=ordinal,
+                    rgb_output=rgb_output,
+                    rgb_host=rgb_host,
                 )
             payload = _encode_aov_frame(frame) if stream_aovs else frame["rgb"].tobytes()
             binary.write(struct.pack("!I", len(payload)))

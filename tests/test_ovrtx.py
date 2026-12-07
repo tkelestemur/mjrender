@@ -108,11 +108,21 @@ def test_ovrtx_bundle_contains_canonical_scene_and_animation(tmp_path: Path):
     assert bundle["frames"] == 2
     geoms = scene_layer.GetPrimAtPath("/World/Geometry").nameChildren
     assert len(geoms) >= 30
-    for prim in [*geoms.values(), scene_layer.GetPrimAtPath("/World/Camera")]:
+    animated_geoms = 0
+    for prim in geoms.values():
         transform = prim.path.AppendProperty("xformOp:transform")
-        assert scene_layer.ListTimeSamplesForPath(transform) == [1.0, 2.0]
-        assert np.isfinite(np.asarray(scene_layer.QueryTimeSample(transform, 1.0))).all()
+        samples = scene_layer.ListTimeSamplesForPath(transform)
+        if samples:
+            assert samples == [1.0, 2.0]
+            assert np.isfinite(np.asarray(scene_layer.QueryTimeSample(transform, 1.0))).all()
+            animated_geoms += 1
+        else:
+            default_value = scene_layer.GetAttributeAtPath(transform).default
+            assert np.isfinite(np.asarray(default_value)).all()
+    assert animated_geoms >= 15
     camera = Sdf.Path("/World/Camera.xformOp:transform")
+    assert scene_layer.ListTimeSamplesForPath(camera) == [1.0, 2.0]
+    assert np.isfinite(np.asarray(scene_layer.QueryTimeSample(camera, 1.0))).all()
     assert scene_layer.QueryTimeSample(camera, 1.0) != scene_layer.QueryTimeSample(camera, 2.0)
     assert 'token omni:rtx:rendermode = "PathTracing"' in scene
     assert "int omni:rtx:pt:samplesPerPixel = 8" in scene
