@@ -64,7 +64,6 @@ SSH_OPTIONS = (
     "ServerAliveCountMax=3",
 )
 REMOTE_BUNDLE_FILES = (
-    ".python-version",
     "LICENSE",
     "THIRD_PARTY.md",
 )
@@ -241,7 +240,7 @@ chmod 600 "$root/sync.lock"
 flock -w 120 9
 {UV_DISCOVERY_SCRIPT}
 UV_PROJECT_ENVIRONMENT="$root/.venv" "$uv_bin" sync \
-  --directory "$runtime" --python 3.12 --frozen --no-dev
+  --directory "$runtime" --frozen --no-dev
 PYTHONPATH="$incoming/src" "$root/.venv/bin/python" -c \
   'import imageio, mujoco, mujoco_warp, numpy, PIL, warp; from pxr import Sdf'
 old="$root/source.old-$$"
@@ -421,7 +420,7 @@ def create_renderer(
         **backend_options,
     )
     _check_ray_backend(render_context, ray_backend)
-    rgb = wp.empty((1, height, width, 3), dtype=wp.uint8)
+    rgb = wp.empty((1, height, width, 3), dtype=wp.uint8, device=device)
     camera_indices_wp = wp.array([0], dtype=wp.int32, device=device)
     context: dict[str, object] = {
         "model": model,

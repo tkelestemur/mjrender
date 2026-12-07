@@ -186,51 +186,6 @@ def transform_mesh_normals(
 
 
 @wp.kernel
-def pack_usd_world_matrices(
-    geom_xpos: wp.array2d[wp.vec3],
-    geom_xquat: wp.array2d[wp.quat],
-    dyn_geom_ids: wp.array[wp.int32],
-    env_offsets: wp.array[wp.vec3],
-    out_matrices: wp.array3d[wp.float64],
-):
-    """Pack MuJoCo Warp (pos, wxyz quat) poses into row-vector 4x4 USD world matrices on GPU."""
-    world, idx = wp.tid()
-    geom_id = dyn_geom_ids[idx]
-    slot = world * dyn_geom_ids.shape[0] + idx
-    q = geom_xquat[world, geom_id]
-    qw = q[0]
-    qx = q[1]
-    qy = q[2]
-    qz = q[3]
-    r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
-    r01 = 2.0 * (qx * qy - qz * qw)
-    r02 = 2.0 * (qx * qz + qy * qw)
-    r10 = 2.0 * (qx * qy + qz * qw)
-    r11 = 1.0 - 2.0 * (qx * qx + qz * qz)
-    r12 = 2.0 * (qy * qz - qx * qw)
-    r20 = 2.0 * (qx * qz - qy * qw)
-    r21 = 2.0 * (qy * qz + qx * qw)
-    r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
-    pos = geom_xpos[world, geom_id] + env_offsets[world]
-    out_matrices[slot, 0, 0] = wp.float64(r00)
-    out_matrices[slot, 0, 1] = wp.float64(r10)
-    out_matrices[slot, 0, 2] = wp.float64(r20)
-    out_matrices[slot, 0, 3] = wp.float64(0.0)
-    out_matrices[slot, 1, 0] = wp.float64(r01)
-    out_matrices[slot, 1, 1] = wp.float64(r11)
-    out_matrices[slot, 1, 2] = wp.float64(r21)
-    out_matrices[slot, 1, 3] = wp.float64(0.0)
-    out_matrices[slot, 2, 0] = wp.float64(r02)
-    out_matrices[slot, 2, 1] = wp.float64(r12)
-    out_matrices[slot, 2, 2] = wp.float64(r22)
-    out_matrices[slot, 2, 3] = wp.float64(0.0)
-    out_matrices[slot, 3, 0] = wp.float64(pos[0])
-    out_matrices[slot, 3, 1] = wp.float64(pos[1])
-    out_matrices[slot, 3, 2] = wp.float64(pos[2])
-    out_matrices[slot, 3, 3] = wp.float64(1.0)
-
-
-@wp.kernel
 def pack_point_instancer_poses(
     geom_xpos: wp.array2d[wp.vec3],
     geom_xquat: wp.array2d[wp.quat],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mujoco
 import mujoco_warp as mjw
 import numpy as np
 import pytest
@@ -10,7 +11,6 @@ import warp as wp
 import mjrender
 from mjrender.pixels import (
     pack_point_instancer_poses,
-    pack_usd_world_matrices,
     packed_rgb_batch,
     packed_rgb_native,
     packed_rgb_native_unit,
@@ -195,25 +195,6 @@ def test_pack_point_instancer_and_untile_kernels():
         atol=2e-3,
     )
 
-    out_mat = wp.empty((2, 4, 4), dtype=wp.float64, device="cpu")
-    wp.launch(
-        pack_usd_world_matrices,
-        dim=(2, 1),
-        inputs=[
-            wp.array(pos, dtype=wp.vec3, device="cpu"),
-            wp.array(quat, dtype=wp.quat, device="cpu"),
-            wp.array(dyn, dtype=wp.int32, device="cpu"),
-            wp.array(offsets, dtype=wp.vec3, device="cpu"),
-        ],
-        outputs=[out_mat],
-        device="cpu",
-    )
-    np.testing.assert_allclose(
-        out_mat.numpy()[0],
-        np.eye(4) + np.array([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [1, 2, 3, 0]]),
-        atol=1e-5,
-    )
-
     # Test 2x1 tiled RGBA -> (2, 2, 2, 3) RGB untile
     tiled = np.zeros((2, 4, 4), dtype=np.uint8)
     tiled[:, :2, :3] = [10, 20, 30]
@@ -241,3 +222,80 @@ def test_ovrtx_point_instancer_stage_builder(tmp_path):
     assert (info["cols"], info["rows"]) == (2, 2)
     assert len(info["dyn_geom_ids"]) == 21
     assert info["render_mode_token"] == "MinimalRendering"
+
+
+def test_create_renderer_preserves_initial_physics_state_and_validates_args():
+    wp.init()
+    model, host_data = create_model_and_data(32, 32)
+    with wp.ScopedDevice("cpu"):
+        wm = mjw.put_model(model)
+        wd = mjw.put_data(model, host_data, nworld=2)
+        qpos_before = wd.qpos.numpy().copy()
+        time_before = wd.time.numpy().copy()
+
+        renderer = mjrender.create_renderer(model, wm, wd, backend="warp", width=32, height=32)
+        np.testing.assert_array_equal(wd.qpos.numpy(), qpos_before)
+        np.testing.assert_array_equal(wd.time.numpy(), time_before)
+        mjrender.destroy_renderer(renderer)
+
+        with pytest.raises(ValueError, match="positive"):
+            mjrender.create_renderer(model, wm, wd, width=0, height=32)
+        with pytest.raises(ValueError, match="render_rgb=True only"):
+            mjrender.create_renderer(
+                model, wm, wd, backend="ovrtx", width=32, height=32, render_depth=True
+            )
+
+
+def test_dropin_arbitrary_mujoco_scene_geoms_and_ovrtx_stage(tmp_path):
+    from mjrender.ovrtx_engine import _model_geom_mesh, build_instanced_stage
+
+    xml = """
+    <mujoco model="custom_dropin">
+      <worldbody>
+        <camera name="main" pos="0 -2.5 1.2" xyaxes="1 0 0 0 0.4 0.9"/>
+        <geom name="ground" type="plane" size="5 5 0.1" rgba="0.3 0.5 0.3 1"/>
+        <geom name="hidden" type="box" pos="0 0 0.5" size="0.2 0.2 0.2" rgba="1 0 0 0"/>
+        <geom name="ball" type="sphere" pos="-0.5 0 0.3" size="0.2" rgba="0.9 0.2 0.2 1"/>
+        <geom name="egg" type="ellipsoid" pos="0.5 0 0.3"
+              size="0.15 0.25 0.1" rgba="0.2 0.2 0.9 1"/>
+        <body name="pendulum" pos="0 0 0.8">
+          <joint name="hinge" type="hinge" axis="0 1 0"/>
+          <geom name="rod" type="capsule" size="0.05 0.25" rgba="0.9 0.7 0.1 1"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+
+    # Verify sphere is a full 3D sphere (not flattened on Y/Z), ellipsoid and capsule work.
+    ball_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "ball")
+    egg_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "egg")
+    rod_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "rod")
+    ball_verts, _, _ = _model_geom_mesh(model, ball_id)
+    egg_verts, _, _ = _model_geom_mesh(model, egg_id)
+    rod_verts, _, _ = _model_geom_mesh(model, rod_id)
+    np.testing.assert_allclose(ball_verts.max(axis=0), [0.2, 0.2, 0.2], atol=1e-2)
+    np.testing.assert_allclose(egg_verts.max(axis=0), [0.15, 0.25, 0.1], atol=1e-2)
+    np.testing.assert_allclose(rod_verts.max(axis=0), [0.05, 0.05, 0.30], atol=1e-2)
+
+    # Verify Warp engine drop-in rendering + physics step on this arbitrary scene.
+    wp.init()
+    with wp.ScopedDevice("cpu"):
+        wm = mjw.put_model(model)
+        wd = mjw.put_data(model, data, nworld=2)
+        renderer = mjrender.create_renderer(
+            model, wm, wd, backend="warp", width=32, height=32, render_depth=True
+        )
+        obs = mjrender.step_and_render(renderer, n_substeps=1)
+        assert obs["rgb"].shape == (2, 32, 32, 3)
+        assert np.any(obs["rgb"].numpy() > 0)
+        assert obs["depth"].shape == (2, 32, 32)
+        mjrender.destroy_renderer(renderer)
+
+    # Verify ovrtx stage builder filters hidden alpha=0 geom, keeps dynamic rod, uses solid floor.
+    info = build_instanced_stage(tmp_path, model, data, nworld=2, width=32, height=32, camera_id=0)
+    assert info["stage_path"].is_file()
+    assert info["dyn_geom_ids"] == [rod_id]
+    assert not (tmp_path / "floor_checker.png").exists()

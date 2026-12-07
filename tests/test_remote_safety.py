@@ -130,7 +130,7 @@ def test_warp_setup_syncs_only_the_frozen_worker_runtime():
     assert 'runtime="$incoming/runtime/warp"' in script
     assert 'test -f "$runtime/pyproject.toml"' in script
     assert 'test -f "$runtime/uv.lock"' in script
-    assert '--directory "$runtime" --python 3.12 --frozen --no-dev' in script
+    assert '--directory "$runtime" --frozen --no-dev' in script
     assert 'UV_PROJECT_ENVIRONMENT="$root/.venv"' in script
     assert 'PYTHONPATH="$incoming/src"' in script
     assert "from pxr import Sdf" in script
@@ -143,7 +143,7 @@ def test_warp_runtime_is_pinned_and_linux_only():
     project = tomllib.loads((runtime / "pyproject.toml").read_text())
     lock = tomllib.loads((runtime / "uv.lock").read_text())
 
-    assert project["project"]["requires-python"] == ">=3.12,<3.13"
+    assert project["project"]["requires-python"] == ">=3.12,<3.15"
     assert project["project"]["dependencies"] == [
         "imageio==2.38.2",
         "imageio-ffmpeg==0.8.2",
@@ -154,7 +154,7 @@ def test_warp_runtime_is_pinned_and_linux_only():
         "usd-core==26.11",
         "warp-lang==1.20.0",
     ]
-    assert lock["requires-python"] == "==3.12.*"
+    assert lock["requires-python"] == ">=3.12, <3.15"
     assert lock["supported-markers"] == ["platform_machine == 'x86_64' and sys_platform == 'linux'"]
 
 

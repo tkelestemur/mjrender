@@ -2,7 +2,7 @@
 name = "mjrender-ovrtx-runtime"
 version = "0.1.0"
 description = "Pinned Linux/RTX runtime for the mjrender ovrtx backend"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
   "mujoco==4.1.0",
   "mujoco-warp==4.1.0",

@@ -15,7 +15,7 @@ Clips (1280×720, 24 FPS, 30 s): [OpenGL](videos/mujoco_opengl.mp4) ·
 
 ## Setup
 
-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/):
+Requires Python 3.12–3.14 and [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/tkelestemur/mjrender.git

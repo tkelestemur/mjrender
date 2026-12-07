@@ -14,7 +14,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import mujoco
-import mujoco_warp as mjw
 import numpy as np
 import warp as wp
 
@@ -32,7 +31,7 @@ from mjrender.backends.ovrtx import (
     _write_material,
     _write_mesh,
 )
-from mjrender.geometry import box_mesh, cylinder_mesh, sphere_mesh
+from mjrender.geometry import box_mesh, capsule_mesh, cylinder_mesh, sphere_mesh
 from mjrender.pixels import pack_point_instancer_poses, untile_rgba_to_rgb
 from mjrender.scene_bundle import _extract_lights, material_for_geom
 
@@ -53,13 +52,17 @@ def _model_geom_mesh(model: mujoco.MjModel, geom_id: int) -> tuple[np.ndarray, n
         verts, faces = box_mesh(size)
         return verts, faces, False
     if geom_type == int(mujoco.mjtGeom.mjGEOM_SPHERE):
-        verts, faces = sphere_mesh(size)
+        radius = float(size[0])
+        verts, faces = sphere_mesh((radius, radius, radius))
+        return verts, faces, True
+    if geom_type == int(mujoco.mjtGeom.mjGEOM_ELLIPSOID):
+        verts, faces = sphere_mesh((float(size[0]), float(size[1]), float(size[2])))
         return verts, faces, True
     if geom_type == int(mujoco.mjtGeom.mjGEOM_CYLINDER):
         verts, faces = cylinder_mesh(float(size[0]), float(size[1]))
         return verts, faces, True
     if geom_type == int(mujoco.mjtGeom.mjGEOM_CAPSULE):
-        verts, faces = cylinder_mesh(float(size[0]), float(size[1]))
+        verts, faces = capsule_mesh(float(size[0]), float(size[1]))
         return verts, faces, True
     if geom_type == int(mujoco.mjtGeom.mjGEOM_MESH):
         mesh_id = int(model.geom_dataid[geom_id])
@@ -191,14 +194,17 @@ def build_instanced_stage(
     samples: int = 1,
     denoise: bool = False,
     max_bounces: int = 1,
-    env_spacing: float = 8.0,
+    env_spacing: float | None = None,
     enabled_geom_groups: Sequence[int] = (0, 1, 2),
+    device_ordinal: int = 0,
 ) -> dict[str, object]:
     """Export a PointInstancer multi-environment binary OpenUSD stage directly from ``MjModel``."""
     destination.mkdir(parents=True, exist_ok=True)
     _, render_mode_token = _normalize_render_mode(render_mode)
     cols, rows = _tile_grid(nworld)
     group_set = {int(g) for g in enabled_geom_groups}
+    if env_spacing is None:
+        env_spacing = max(8.0, float(model.stat.extent) * 4.0)
 
     mujoco.mj_forward(model, data)
     dynamic_bodies = _dynamic_body_mask(model)
@@ -207,16 +213,19 @@ def build_instanced_stage(
     material_ids: dict[int, str] = {}
     static_geom_ids: list[int] = []
     dyn_geom_ids: list[int] = []
-    has_plane = False
+    plane_geom_id: int | None = None
     plane_z = -0.012
     for geom_id in range(model.ngeom):
         if int(model.geom_group[geom_id]) not in group_set:
             continue
-        if int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_PLANE):
-            has_plane = True
-            plane_z = float(data.geom_xpos[geom_id][2])
-            continue
         desc = material_for_geom(model, geom_id)
+        if float(desc["rgba"][3]) <= 0.001:
+            continue
+        if int(model.geom_type[geom_id]) == int(mujoco.mjtGeom.mjGEOM_PLANE):
+            if plane_geom_id is None:
+                plane_geom_id = geom_id
+                plane_z = float(data.geom_xpos[geom_id][2])
+            continue
         ident = _usd_identifier(str(desc["name"]))
         material_ids[geom_id] = ident
         materials.setdefault(ident, desc)
@@ -225,14 +234,23 @@ def build_instanced_stage(
         else:
             static_geom_ids.append(geom_id)
 
-    floor_checker_path = _write_floor_checker(destination)
-    materials["floor_checker"] = {
-        "rgba": [1.0, 1.0, 1.0, 1.0],
-        "metallic": 0.0,
-        "roughness": 0.5,
-        "specular": 0.25,
-        "diffuse_texture": floor_checker_path.name,
-    }
+    has_plane = plane_geom_id is not None
+    floor_material_ident = "floor_checker"
+    if has_plane:
+        plane_desc = material_for_geom(model, plane_geom_id)
+        plane_textures = [t for t in plane_desc.get("textures", ()) if t]
+        if any("checker" in str(t).lower() for t in plane_textures):
+            floor_checker_path = _write_floor_checker(destination)
+            materials["floor_checker"] = {
+                "rgba": [1.0, 1.0, 1.0, 1.0],
+                "metallic": 0.0,
+                "roughness": 0.5,
+                "specular": 0.25,
+                "diffuse_texture": floor_checker_path.name,
+            }
+        else:
+            floor_material_ident = _usd_identifier(str(plane_desc["name"]))
+            materials.setdefault(floor_material_ident, plane_desc)
     sky_path = _write_gradient_sky(destination)
 
     offsets = np.zeros((nworld, 3), dtype=np.float32)
@@ -265,6 +283,18 @@ def build_instanced_stage(
 
     all_lights = _extract_lights(model, data)
     shared_lights = [light for light in all_lights if light["type"] == "directional"]
+    if not shared_lights and bool(model.vis.headlight.active):
+        shared_lights = [
+            {
+                "name": "headlight_key",
+                "type": "directional",
+                "position": [0.0, 0.0, 4.0],
+                "direction": [-0.35, 0.25, -0.90],
+                "diffuse": [float(c) for c in model.vis.headlight.diffuse],
+                "intensity": 1.0,
+                "cast_shadow": bool(use_shadows),
+            }
+        ]
     if not use_shadows:
         shared_lights = [{**light, "cast_shadow": False} for light in shared_lights]
     lights_usda = _lights_usda(shared_lights)
@@ -300,7 +330,7 @@ def build_instanced_stage(
                 "SharedFloor",
                 floor_verts,
                 floor_faces,
-                "floor_checker",
+                floor_material_ident,
                 "    ",
                 uvs=floor_uvs,
             )
@@ -374,7 +404,7 @@ def build_instanced_stage(
             "        token[] omni:rtx:waitForEvents = [\n"
             '            "AllLoadingFinished", "OnlyOnFirstRequest"\n'
             "        ]\n"
-            "        uint[] deviceIds = [0]\n"
+            f"        uint[] deviceIds = [{int(device_ordinal)}]\n"
             '        def RenderVar "LdrColor" {\n'
             '            string sourceName = "LdrColor"\n'
             "        }\n"
@@ -415,7 +445,7 @@ def create_ovrtx_renderer(
     samples: int = 1,
     denoise: bool = False,
     max_bounces: int = 1,
-    env_spacing: float = 8.0,
+    env_spacing: float | None = None,
     enabled_geom_groups: Sequence[int] = (0, 1, 2),
     capture_physics_graph: bool = True,
 ) -> dict[str, object]:
@@ -427,6 +457,7 @@ def create_ovrtx_renderer(
     device = warp_data.geom_xpos.device
     if not device.is_cuda:
         raise RuntimeError("backend='ovrtx' requires a CUDA RTX GPU")
+    device_ordinal = int(device.ordinal)
 
     nworld = int(warp_data.nworld)
     host_data = mujoco.MjData(model)
@@ -434,66 +465,83 @@ def create_ovrtx_renderer(
     mujoco.mj_forward(model, host_data)
 
     tempdir = tempfile.TemporaryDirectory(prefix="mjrender-ovrtx-engine-")
-    stage_info = build_instanced_stage(
-        Path(tempdir.name),
-        model,
-        host_data,
-        nworld=nworld,
-        width=int(width),
-        height=int(height),
-        camera_id=int(camera_id),
-        render_mode=render_mode,
-        use_shadows=use_shadows,
-        samples=samples,
-        denoise=denoise,
-        max_bounces=max_bounces,
-        env_spacing=env_spacing,
-        enabled_geom_groups=enabled_geom_groups,
-    )
+    rtx_renderer = None
+    stage = None
+    dyn_path_list = None
+    dyn_query = None
+    try:
+        stage_info = build_instanced_stage(
+            Path(tempdir.name),
+            model,
+            host_data,
+            nworld=nworld,
+            width=int(width),
+            height=int(height),
+            camera_id=int(camera_id),
+            render_mode=render_mode,
+            use_shadows=use_shadows,
+            samples=samples,
+            denoise=denoise,
+            max_bounces=max_bounces,
+            env_spacing=env_spacing,
+            enabled_geom_groups=enabled_geom_groups,
+            device_ordinal=device_ordinal,
+        )
 
-    dyn_geom_ids: list[int] = stage_info["dyn_geom_ids"]  # type: ignore[assignment]
-    n_inst = nworld * len(dyn_geom_ids)
-    with wp.ScopedDevice(device):
-        dyn_ids_wp = wp.array(dyn_geom_ids, dtype=wp.int32, device=device)
-        env_offsets_wp = wp.array(stage_info["env_offsets"], dtype=wp.vec3, device=device)
-        positions_wp = wp.empty((n_inst, 3), dtype=wp.float32, device=device)
-        orientations_wp = wp.empty((n_inst, 4), dtype=wp.float16, device=device)
-        rgb = wp.empty((nworld, int(height), int(width), 3), dtype=wp.uint8, device=device)
+        dyn_geom_ids: list[int] = stage_info["dyn_geom_ids"]  # type: ignore[assignment]
+        n_inst = nworld * len(dyn_geom_ids)
+        with wp.ScopedDevice(device):
+            dyn_ids_wp = wp.array(dyn_geom_ids, dtype=wp.int32, device=device)
+            env_offsets_wp = wp.array(stage_info["env_offsets"], dtype=wp.vec3, device=device)
+            positions_wp = (
+                wp.empty((n_inst, 3), dtype=wp.float32, device=device) if n_inst > 0 else None
+            )
+            orientations_wp = (
+                wp.empty((n_inst, 4), dtype=wp.float16, device=device) if n_inst > 0 else None
+            )
+            rgb = wp.empty((nworld, int(height), int(width), 3), dtype=wp.uint8, device=device)
 
-        step_graph = None
-        if capture_physics_graph:
-            mjw.step(warp_model, warp_data)
-            wp.synchronize_device(device)
-            try:
-                with wp.ScopedCapture() as capture:
-                    mjw.step(warp_model, warp_data)
-                step_graph = capture.graph
-            except Exception:
-                step_graph = None
+        cfg = ovrtx.RendererConfig(
+            log_level="error",
+            active_cuda_gpus=str(device_ordinal),
+            keep_system_alive=True,
+        )
+        rtx_renderer = ovrtx.Renderer(cfg)
+        stage = ovstage.Stage(f"mjrender-ovrtx-{id(warp_data)}")
+        rtx_renderer.attach_ovstage(stage)
+        ovstage.population.open_usd(
+            stage,
+            str(stage_info["stage_path"]),
+            ordinal=1,
+            time=0.0,
+            domains=ovstage.PopulationDomain.RENDERING,
+        )
+        stage.advance_write_floor(1, ovstage.Scope.ALL).wait()
 
-    cfg = ovrtx.RendererConfig(
-        log_level="error",
-        active_cuda_gpus="0",
-        keep_system_alive=True,
-    )
-    rtx_renderer = ovrtx.Renderer(cfg)
-    stage = ovstage.Stage(f"mjrender-ovrtx-{id(warp_data)}")
-    rtx_renderer.attach_ovstage(stage)
-    ovstage.population.open_usd(
-        stage,
-        str(stage_info["stage_path"]),
-        ordinal=1,
-        time=0.0,
-        domains=ovstage.PopulationDomain.RENDERING,
-    )
-    stage.advance_write_floor(1, ovstage.Scope.ALL).wait()
-
-    path_dict = ovstage.PathDictionary(stage)
-    dyn_path_list = path_dict.create_path_list_from_strings([str(stage_info["dyn_instancer_path"])])
-    dyn_query = stage.query_from_path_list(dyn_path_list)
-    cuda_placement = ovstage.Placement(device_type=ovstage.DLDeviceType.kDLCUDA, device_id=0)
-    positions_dlt = ovstage.typed_tensor_to_write(ovstage.make_dltensor(positions_wp))
-    orientations_dlt = ovstage.typed_tensor_to_write(ovstage.make_dltensor(orientations_wp))
+        cuda_placement = ovstage.Placement(
+            device_type=ovstage.DLDeviceType.kDLCUDA, device_id=device_ordinal
+        )
+        positions_dlt = None
+        orientations_dlt = None
+        if n_inst > 0:
+            path_dict = ovstage.PathDictionary(stage)
+            dyn_path_list = path_dict.create_path_list_from_strings(
+                [str(stage_info["dyn_instancer_path"])]
+            )
+            dyn_query = stage.query_from_path_list(dyn_path_list)
+            positions_dlt = ovstage.typed_tensor_to_write(ovstage.make_dltensor(positions_wp))
+            orientations_dlt = ovstage.typed_tensor_to_write(ovstage.make_dltensor(orientations_wp))
+    except Exception:
+        destroy_ovrtx_renderer(
+            {
+                "dyn_query": dyn_query,
+                "dyn_path_list": dyn_path_list,
+                "rtx_renderer": rtx_renderer,
+                "ovstage": stage,
+                "tempdir": tempdir,
+            }
+        )
+        raise
 
     return {
         "backend": "ovrtx",
@@ -514,7 +562,9 @@ def create_ovrtx_renderer(
         "depth": None,
         "seg": None,
         "rgb_host": None,
-        "step_graph": step_graph,
+        "capture_physics_graph": bool(capture_physics_graph),
+        "physics_graph_attempted": False,
+        "step_graph": None,
         "render_graph": None,
         "step_and_render_graph": None,
         "rtx_renderer": rtx_renderer,
@@ -589,7 +639,7 @@ def render_ovrtx(renderer: dict[str, object], *, sync: bool = False) -> dict[str
                 ordinal=ordinal,
                 placement=renderer["cuda_placement"],
             ).wait()
-            renderer["ovstage"].advance_write_floor(ordinal, ovstage.Scope.ALL).wait()
+        renderer["ovstage"].advance_write_floor(ordinal, ovstage.Scope.ALL).wait()
 
         render_product = str(renderer["render_product"])
         products = renderer["rtx_renderer"].step(
@@ -613,7 +663,7 @@ def render_ovrtx(renderer: dict[str, object], *, sync: bool = False) -> dict[str
                     outputs=[renderer["rgb"]],
                     device=device,
                 )
-                wp.synchronize_device(device)
+                wp.synchronize_stream(wp.get_stream(device))
                 del src
             finally:
                 mapping.unmap()

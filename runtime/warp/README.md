@@ -1,6 +1,6 @@
 # MuJoCo Warp runtime
 
-This frozen Python 3.12 environment contains only the dependencies used by the
+This frozen Python 3.12–3.14 environment contains only the dependencies used by the
 remote Linux/CUDA Warp worker. The application source and Franka assets are
 uploaded separately and exposed to the worker with `PYTHONPATH`.
 

@@ -1,6 +1,8 @@
 # MuJoCo Warp + OptiX runtime
 
-This frozen Python 3.12, Linux x86-64 environment powers `--backend warp-optix`.
+This frozen Python 3.12, Linux x86-64 environment powers `--backend warp-optix`
+(isolated to Python 3.12 because upstream `warp-optix==0.3.2` currently publishes
+`cp312` wheels only; the host/client can run Python 3.12–3.14).
 It installs `warp-optix==0.3.2` / `pyoptix==9.1.2` alongside `mujoco-warp==4.1.0`
 from PyPI.
 

@@ -197,10 +197,19 @@ def create_renderer(
     samples: int = 1,
     denoise: bool = False,
     max_bounces: int = 1,
-    env_spacing: float = 8.0,
+    env_spacing: float | None = None,
 ) -> dict[str, object]:
     """Create a zero-copy GPU renderer attached directly to an existing mujoco_warp state."""
+    if int(width) <= 0 or int(height) <= 0:
+        raise ValueError(f"width and height must be positive, got {width}x{height}")
+    if int(warp_data.nworld) < 1:
+        raise ValueError(f"warp_data.nworld must be at least 1, got {warp_data.nworld}")
     if backend == "ovrtx":
+        if not render_rgb or render_depth or render_seg:
+            raise ValueError(
+                "backend='ovrtx' currently supports render_rgb=True only "
+                "(render_depth and render_seg are not yet implemented for batched ovrtx)"
+            )
         from mjrender.ovrtx_engine import create_ovrtx_renderer
 
         camera_ids = _resolve_cameras(model, cameras)
@@ -274,7 +283,14 @@ def create_renderer(
             if render_rgb
             else None
         )
-        can_view_single_cam = ncam == 1 and supersample == 1 and camera_slots == [0]
+        can_view_single_cam = (
+            ncam == 1
+            and supersample == 1
+            and camera_slots == [0]
+            and render_depth
+            and render_context.depth_data.shape == (nworld, height * width)
+            and int(render_context.depth_adr.numpy()[0]) == 0
+        )
         if render_depth:
             if can_view_single_cam:
                 depth = render_context.depth_data.reshape((batch, height, width))
@@ -320,30 +336,21 @@ def create_renderer(
         "seg": seg,
         "seg_is_view": seg_is_view,
         "rgb_host": None,
+        "capture_physics_graph": bool(capture_physics_graph),
+        "physics_graph_attempted": False,
         "step_graph": None,
         "render_graph": None,
         "step_and_render_graph": None,
     }
 
-    if device.is_cuda and (capture_graph or capture_physics_graph):
-        # Warm up kernels once before CUDA graph capture so JIT allocations stay outside graphs.
+    if device.is_cuda and capture_graph:
+        # Warm up and capture only the read-only render path here so create_renderer never
+        # mutates the caller's warp_data physics state; physics graphs capture lazily on the
+        # first step_and_render call.
         with wp.ScopedDevice(device):
-            if capture_physics_graph:
-                mjw.step(warp_model, warp_data)
             _render_eager(renderer)
             wp.synchronize_device(device)
-
-        if capture_physics_graph:
-            renderer["step_graph"] = _try_capture_graph(
-                lambda: mjw.step(warp_model, warp_data), device
-            )
-        if capture_graph:
-            renderer["render_graph"] = _try_capture_graph(lambda: _render_eager(renderer), device)
-            if renderer["render_graph"] is not None and capture_physics_graph:
-                renderer["step_and_render_graph"] = _try_capture_graph(
-                    lambda: (mjw.step(warp_model, warp_data), _render_eager(renderer)),
-                    device,
-                )
+        renderer["render_graph"] = _try_capture_graph(lambda: _render_eager(renderer), device)
 
     return renderer
 
@@ -366,6 +373,27 @@ def render(renderer: dict[str, object], *, sync: bool = False) -> dict[str, wp.a
     return _outputs_dict(renderer)
 
 
+def _ensure_physics_graphs(renderer: dict[str, object]) -> None:
+    """Capture CUDA physics (and fused step+render) graphs lazily after the first eager step."""
+    device = renderer["device"]
+    if (
+        not device.is_cuda
+        or not renderer.get("capture_physics_graph")
+        or renderer.get("physics_graph_attempted")
+    ):
+        return
+    renderer["physics_graph_attempted"] = True
+    warp_model = renderer["warp_model"]
+    warp_data = renderer["warp_data"]
+    wp.synchronize_device(device)
+    renderer["step_graph"] = _try_capture_graph(lambda: mjw.step(warp_model, warp_data), device)
+    if renderer.get("backend") != "ovrtx" and renderer["render_graph"] is not None:
+        renderer["step_and_render_graph"] = _try_capture_graph(
+            lambda: (mjw.step(warp_model, warp_data), _render_eager(renderer)),
+            device,
+        )
+
+
 def step_and_render(
     renderer: dict[str, object],
     *,
@@ -376,13 +404,35 @@ def step_and_render(
     if n_substeps < 1:
         raise ValueError("n_substeps must be at least 1")
     device = renderer["device"]
-    step_graph = renderer["step_graph"]
-    fused_graph = renderer["step_and_render_graph"]
-    render_graph = renderer["render_graph"]
     warp_model = renderer["warp_model"]
     warp_data = renderer["warp_data"]
 
     with wp.ScopedDevice(device):
+        needs_warmup = (
+            device.is_cuda
+            and bool(renderer.get("capture_physics_graph"))
+            and not bool(renderer.get("physics_graph_attempted"))
+        )
+        if needs_warmup:
+            for _ in range(n_substeps):
+                mjw.step(warp_model, warp_data)
+            _ensure_physics_graphs(renderer)
+            if renderer.get("backend") == "ovrtx":
+                from mjrender.ovrtx_engine import render_ovrtx
+
+                return render_ovrtx(renderer, sync=sync)
+            render_graph = renderer["render_graph"]
+            if render_graph is not None:
+                wp.capture_launch(render_graph)
+            else:
+                _render_eager(renderer)
+            if sync and device.is_cuda:
+                wp.synchronize_device(device)
+            return _outputs_dict(renderer)
+
+        step_graph = renderer["step_graph"]
+        fused_graph = renderer["step_and_render_graph"]
+        render_graph = renderer["render_graph"]
         if renderer.get("backend") == "ovrtx":
             for _ in range(n_substeps):
                 if step_graph is not None:
@@ -418,6 +468,18 @@ def destroy_renderer(renderer: dict[str, object]) -> None:
         from mjrender.ovrtx_engine import destroy_ovrtx_renderer
 
         destroy_ovrtx_renderer(renderer)
+    for key in (
+        "step_graph",
+        "render_graph",
+        "step_and_render_graph",
+        "render_context",
+        "rgb",
+        "depth",
+        "seg",
+        "rgb_host",
+    ):
+        if key in renderer:
+            renderer[key] = None
 
 
 def to_dlpack(array: wp.array):

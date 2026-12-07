@@ -122,6 +122,47 @@ def cylinder_mesh(
     return np.asarray(vertices, dtype=np.float32), np.asarray(faces, dtype=np.int32)
 
 
+def capsule_mesh(
+    radius: float,
+    half_height: float,
+    segments: int = 32,
+    hemi_rings: int = 8,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Triangulate a Z-aligned MuJoCo capsule (cylinder body + two hemisphere caps)."""
+    radius = float(radius)
+    half_height = float(half_height)
+    vertices: list[tuple[float, float, float]] = []
+    # Bottom hemisphere (-pi/2 .. 0) centered at -half_height, then top hemisphere (0 .. +pi/2)
+    # centered at +half_height.
+    ring_specs: list[tuple[float, float]] = []
+    for i in range(hemi_rings + 1):
+        lat = -math.pi / 2.0 + (math.pi / 2.0) * i / hemi_rings
+        ring_specs.append((lat, -half_height))
+    for i in range(hemi_rings + 1):
+        lat = (math.pi / 2.0) * i / hemi_rings
+        ring_specs.append((lat, half_height))
+    for lat, z_center in ring_specs:
+        radial = radius * math.cos(lat)
+        z = z_center + radius * math.sin(lat)
+        for segment in range(segments):
+            lon = 2.0 * math.pi * segment / segments
+            vertices.append((radial * math.cos(lon), radial * math.sin(lon), z))
+    total_rings = len(ring_specs) - 1
+    faces: list[tuple[int, int, int]] = []
+    for ring in range(total_rings):
+        for segment in range(segments):
+            next_seg = (segment + 1) % segments
+            lower = ring * segments + segment
+            lower_next = ring * segments + next_seg
+            upper = (ring + 1) * segments + segment
+            upper_next = (ring + 1) * segments + next_seg
+            if ring > 0:
+                faces.append((lower, lower_next, upper_next))
+            if ring < total_rings - 1:
+                faces.append((lower, upper_next, upper))
+    return np.asarray(vertices, dtype=np.float32), np.asarray(faces, dtype=np.int32)
+
+
 def geom_mesh(
     description: dict[str, object],
     source_geometry,

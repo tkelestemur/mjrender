@@ -1304,6 +1304,7 @@ def _worker_tonemap(
     from mjrender.pixels import filmic_rgb, read_rgb, rgb_buffer
 
     # DLPack shares the CUDA tensor, including stream ordering, without float readback.
+    wp.init()
     source = wp.from_dlpack(image)
     height, width = source.shape[:2]
     if output is None:

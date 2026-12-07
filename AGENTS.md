@@ -34,7 +34,9 @@ another renderer.
 
 ## Development environment
 
-- Use Python 3.12 and the checked-in uv lockfile: `uv sync --locked`.
+- Supports Python 3.12, 3.13, and 3.14 via the checked-in uv lockfile: `uv sync --locked`
+  (`runtime/warp-optix` stays on Python 3.12 in its isolated worker venv because upstream
+  `warp-optix==0.3.2` currently publishes `cp312` wheels only).
 - Run Python tools through `uv run` so they use the managed environment.
 - Keep shared dependency versions aligned between root `uv.lock` and `runtime/*/uv.lock`,
   and keep version constants in `mitsuba.py`, `ovrtx.py`, and `cosmos3.py` in sync with

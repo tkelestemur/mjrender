@@ -50,3 +50,17 @@ def test_cosmos_setup_matches_manifest_and_resolves_packages_together():
     assert f"vllm=={cosmos3.VLLM_VERSION}" in script
     assert "direct_url.json" in script
     assert 'origin.get("vcs_info", {}).get("commit_id")' in script
+
+
+def test_python_version_support_covers_312_through_314():
+    for rel in (
+        Path("pyproject.toml"),
+        Path("runtime/warp/pyproject.toml"),
+        Path("runtime/mitsuba/pyproject.toml"),
+        Path("runtime/ovrtx/pyproject.toml"),
+    ):
+        project = tomllib.loads((ROOT / rel).read_text())
+        assert project["project"]["requires-python"] == ">=3.12,<3.15", rel
+        lock = tomllib.loads((ROOT / rel.parent / "uv.lock").read_text())
+        assert lock["requires-python"] == ">=3.12, <3.15", rel
+    assert not (ROOT / ".python-version").exists()
