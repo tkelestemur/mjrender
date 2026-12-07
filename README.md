@@ -5,13 +5,20 @@ Fast, zero-copy renderer integrations for the `mujoco_warp` physics engine.
 Currently evaluates six rendering pipelines on one deterministic Franka FR3 scene
 defined in [`src/mjrender/scene.py`](src/mjrender/scene.py).
 
-[![Six-backend comparison](videos/all_tiled_preview.gif)](videos/all_tiled.mp4)
+[![Six-backend zoomed comparison & split-screen wipe](videos/all_tiled_preview.gif)](videos/all_tiled.mp4)
+
+<details>
+<summary>Full-resolution 1920×1080 side-by-side comparison (24-bit PNG, no GIF dithering)</summary>
+
+[![Full-resolution six-backend comparison](videos/renderer_comparison.png)](videos/renderer_comparison.png)
+
+</details>
 
 Clips (1280×720, 24 FPS, 30 s): [OpenGL](videos/mujoco_opengl.mp4) ·
 [Warp](videos/mujoco_warp.mp4) · [Warp + OptiX](videos/mujoco_warp_optix.mp4) ·
 [Blender](videos/blender.mp4) · [ovrtx](videos/ovrtx.mp4) ·
 [Mitsuba](videos/mitsuba.mp4) · [Tiled 6-way](videos/all_tiled.mp4)
-*(MP4s use Git LFS; run `git lfs pull` after cloning.)*
+*(MP4s use Git LFS; run `git lfs pull` after cloning. SPS badges show `128×128` mesh throughput with `mujoco_warp` physics on 1× RTX PRO 6000; see [BENCHMARK.md](BENCHMARK.md).)*
 
 ## Setup
 
