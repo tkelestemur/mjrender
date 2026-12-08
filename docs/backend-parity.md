@@ -25,21 +25,7 @@ in the canonical scene. Translators convert their intensities to each renderer's
 | MuJoCo OpenGL | Phong rasterization with shadows, reflection, skybox, haze, and MSAA. A documented output gamma lifts its shadow-heavy framebuffer response without changing authored lights. |
 | MuJoCo Warp | Direct-light ray rendering with textures, shadows, ambient/direct lighting, sky, specular response, and configurable supersampling. It does not provide multibounce global illumination. |
 | MuJoCo Warp + OptiX | The same Warp shading, 0.42 exposure scale, checker correction, and supersampling, using OptiX traversal. No standalone warp-optix path tracer or additional transport effects. |
-| Blender | Cycles path tracing for final output and an interactive viewport for live use. Canonical directional/point/spot lights map to Blender Sun/Point/Spot lights. AgX and a fixed exposure offset match the common perceived level. |
 | ovrtx | Explicit `pathtraced`, `realtime`, and `minimal` (`MinimalRendering`, used for high-throughput batched `mujoco_warp` rendering via `PointInstancer`) modes. Path-traced RGB remains the final color product when synchronized real-time AOVs are requested. Physical camera exposure and renderer-unit light conversion are fixed in the exporter. |
-| Mitsuba | CUDA/OptiX path tracing with multiple importance sampling, 12-bounce transport, AOV-guided denoising, and a fixed filmic tone response. |
-
-Blender reads every light's type, transform, diffuse color, range, cone, and shadow flag
-from the shared manifest. Its only light-specific compensation converts MuJoCo output
-and apparent source size to Blender units: directional/point/spot energy scales are
-1x/10x/20x, point/spot bulb-radius scales are 1x/4x, and directional lights use a
-3-degree Sun angle for soft studio shadows.
-
-Mitsuba likewise translates every canonical light from the manifest. Mitsuba 3.9 does
-not expose a supported per-emitter switch for disabling shadow-ray visibility, so the
-canonical fill light's `cast_shadow=false` intent is retained in runtime metadata but
-the path tracer still evaluates its visibility. This is an explicit backend limitation,
-not a scene-content change.
 
 These are rendering-pipeline differences. Do not tune quality by changing object
 placement, tile cadence, camera motion, lens, or light layout in only one backend.
@@ -50,12 +36,12 @@ capture for OptiX launches. Unsupported scenes/devices must fail rather than sil
 enter the ordinary Warp path. Near-coincident surface hit ordering can differ between
 traversal backends. The canonical scene and analytical trajectory are shared unchanged.
 
-RGB processing preserves the fixed 0.85 OpenGL gamma, 0.42 Warp exposure, and
-Mitsuba firefly/filmic/sRGB response. These operations run on CUDA before final
-RGB8 readback on GPU hosts. Warp now defaults to native resolution; optional
-supersampling averages exposed, quantized subpixels on device (box reconstruction),
-replacing the previous CPU Lanczos filter. This changes only antialiasing, not the scene.
-The CUDA tiled compositor uses NVDEC/overlay_cuda/NVENC with a static label atlas.
+RGB processing preserves the fixed 0.85 OpenGL gamma and 0.42 Warp exposure response.
+These operations run on CUDA before final RGB8 readback on GPU hosts. Warp now defaults to
+native resolution; optional supersampling averages exposed, quantized subpixels on device
+(box reconstruction), replacing the previous CPU Lanczos filter. This changes only
+antialiasing, not the scene. The CUDA tiled compositor uses NVDEC/overlay_cuda/NVENC with
+a static label atlas.
 
 ## AOV synchronization
 

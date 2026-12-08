@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 from mjrender.backends import mujoco_warp as render_mujoco_warp
-from mjrender.workflows import cosmos3 as render_cosmos3
 
 
 def test_warp_status_reports_local_cuda_instead_of_always_cpu(monkeypatch):
@@ -52,15 +51,14 @@ def _minimal_warp_source(root: Path) -> None:
 
 
 def test_remote_commands_use_noninteractive_keepalive_options():
-    for module in (render_cosmos3, render_mujoco_warp):
-        command = module._ssh_command("gpu-host", "true")
+    command = render_mujoco_warp._ssh_command("gpu-host", "true")
 
-        assert command[:2] == ["ssh", "-o"]
-        assert "BatchMode=yes" in command
-        assert "ConnectTimeout=8" in command
-        assert "ServerAliveInterval=15" in command
-        assert "ServerAliveCountMax=3" in command
-        assert command[-2:] == ["gpu-host", "true"]
+    assert command[:2] == ["ssh", "-o"]
+    assert "BatchMode=yes" in command
+    assert "ConnectTimeout=8" in command
+    assert "ServerAliveInterval=15" in command
+    assert "ServerAliveCountMax=3" in command
+    assert command[-2:] == ["gpu-host", "true"]
 
 
 @pytest.mark.parametrize(("ray_backend", "runtime"), (("warp", "warp"), ("optix", "warp-optix")))
@@ -304,16 +302,12 @@ def test_warp_setup_remote_reports_missing_uv_on_nonzero_non_255(monkeypatch):
         render_mujoco_warp.setup_remote("render-host", force=True)
 
 
-def test_mitsuba_and_ovrtx_setup_distinguish_ssh_exit_255(monkeypatch):
-    from mjrender.backends import mitsuba as render_mitsuba
+def test_ovrtx_setup_distinguishes_ssh_exit_255(monkeypatch):
     from mjrender.backends import ovrtx as render_ovrtx
 
     def fake_probe(host, command):
         return subprocess.CompletedProcess([host, command], 255, stdout="", stderr="Host down")
 
-    monkeypatch.setattr(render_mitsuba, "_ssh_probe", fake_probe)
     monkeypatch.setattr(render_ovrtx, "_ssh_probe", fake_probe)
-    with pytest.raises(RuntimeError, match="Could not connect to render-host over SSH"):
-        render_mitsuba.setup_remote("render-host")
     with pytest.raises(RuntimeError, match="Could not connect to render-host over SSH"):
         render_ovrtx.setup_remote("render-host")

@@ -14,8 +14,6 @@ from mjrender.pixels import (
     packed_rgb_batch,
     packed_rgb_native,
     packed_rgb_native_unit,
-    transform_mesh_normals,
-    transform_mesh_vertices,
     untile_rgba_to_rgb,
 )
 from mjrender.scene import create_model_and_data
@@ -125,46 +123,6 @@ def test_packed_rgb_native_and_unit_kernels_match_batch():
         dtype=np.uint8,
     )
     np.testing.assert_array_equal(out_unit.numpy(), expected_unit)
-
-
-def test_transform_mesh_kernels_match_numpy():
-    wp.init()
-    verts = np.array([[1.0, 0.0, 0.0], [0.0, 2.0, -1.0]], dtype=np.float32)
-    norms = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32)
-    pos = np.array([[[1.5, -0.5, 2.0]]], dtype=np.float32)
-    rot = np.array([[[[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]]], dtype=np.float32)
-
-    out_v = wp.empty(verts.size, dtype=wp.float32, device="cpu")
-    out_n = wp.empty(norms.size, dtype=wp.float32, device="cpu")
-    wp.launch(
-        transform_mesh_vertices,
-        dim=len(verts),
-        inputs=[
-            wp.array(verts, dtype=wp.vec3, device="cpu"),
-            wp.array(pos, dtype=wp.vec3, device="cpu"),
-            wp.array(rot, dtype=wp.mat33, device="cpu"),
-            0,
-            0,
-        ],
-        outputs=[out_v],
-        device="cpu",
-    )
-    wp.launch(
-        transform_mesh_normals,
-        dim=len(norms),
-        inputs=[
-            wp.array(norms, dtype=wp.vec3, device="cpu"),
-            wp.array(rot, dtype=wp.mat33, device="cpu"),
-            0,
-            0,
-        ],
-        outputs=[out_n],
-        device="cpu",
-    )
-    np.testing.assert_allclose(
-        out_v.numpy().reshape(-1, 3), verts @ rot[0, 0].T + pos[0, 0], atol=1e-6
-    )
-    np.testing.assert_allclose(out_n.numpy().reshape(-1, 3), norms @ rot[0, 0].T, atol=1e-6)
 
 
 def test_pack_point_instancer_and_untile_kernels():

@@ -5,7 +5,6 @@ import numpy as np
 from PIL import Image
 
 from mjrender import geometry, scene_bundle
-from mjrender.backends import blender as render_blender
 
 
 def test_scene_bundle_contains_shared_scene_inputs(tmp_path: Path):
@@ -31,20 +30,6 @@ def test_scene_bundle_contains_shared_scene_inputs(tmp_path: Path):
     assert manifest["environment"]["headlight_active"] is False
     assert {"studio_sky", "floor_checker"} <= set(manifest["environment"]["textures"])
     assert any(name.startswith("vertices_") for name in source_geometry.files)
-
-
-def test_blender_bundle_uses_the_canonical_scene_bundle(tmp_path: Path):
-    manifest_path = render_blender.prepare_blender_bundle(
-        tmp_path,
-        times=[0.0],
-        width=160,
-        height=90,
-        fps=30,
-    )
-
-    manifest = json.loads(manifest_path.read_text())
-    assert manifest["lights"][0]["name"] == "sun_key"
-    assert manifest["environment"]["floor"]["tile_size"] == 1.0 / 3.0
 
 
 def test_shared_geometry_helpers_preserve_mesh_winding_and_normals():

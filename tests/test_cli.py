@@ -5,7 +5,7 @@ import pytest
 
 from mjrender import cli
 
-EXPECTED_BACKENDS = ("opengl", "warp", "warp-optix", "blender", "ovrtx", "mitsuba")
+EXPECTED_BACKENDS = ("opengl", "warp", "warp-optix", "ovrtx")
 
 
 def _recording_function(calls, name, result=None):
@@ -16,7 +16,7 @@ def _recording_function(calls, name, result=None):
     return record
 
 
-def test_status_probes_all_six_backends(monkeypatch):
+def test_status_probes_all_four_backends(monkeypatch):
     calls = []
     modules = {
         backend: SimpleNamespace(
@@ -38,9 +38,7 @@ def test_status_probes_all_six_backends(monkeypatch):
         ("opengl", (), {}),
         ("warp", ("render-host",), {}),
         ("warp-optix", ("render-host",), {}),
-        ("blender", (), {}),
         ("ovrtx", ("render-host",), {}),
-        ("mitsuba", ("render-host",), {}),
     ]
 
 
@@ -49,9 +47,7 @@ def test_registry_uses_installable_package_module_paths():
         "opengl": "mjrender.backends.mujoco_opengl",
         "warp": "mjrender.backends.mujoco_warp",
         "warp-optix": "mjrender.backends.mujoco_warp_optix",
-        "blender": "mjrender.backends.blender",
         "ovrtx": "mjrender.backends.ovrtx",
-        "mitsuba": "mjrender.backends.mitsuba",
     }
 
 
@@ -118,22 +114,20 @@ def test_status_can_probe_one_backend_and_forward_host(monkeypatch):
     module = SimpleNamespace(
         backend_status=_recording_function(
             calls,
-            "mitsuba",
-            {"backend": "mitsuba", "available": True},
+            "ovrtx",
+            {"backend": "ovrtx", "available": True},
         )
     )
     monkeypatch.setattr(cli, "_module", lambda backend: module)
-    args = cli.build_parser().parse_args(
-        ["status", "--backend", "mitsuba", "--host", "render-host"]
-    )
+    args = cli.build_parser().parse_args(["status", "--backend", "ovrtx", "--host", "render-host"])
 
     result = cli.run_status(args)
 
-    assert tuple(result) == ("mitsuba",)
-    assert calls == [("mitsuba", ("render-host",), {})]
+    assert tuple(result) == ("ovrtx",)
+    assert calls == [("ovrtx", ("render-host",), {})]
 
 
-@pytest.mark.parametrize("backend", ("mitsuba", "warp-optix"))
+@pytest.mark.parametrize("backend", ("ovrtx", "warp-optix"))
 def test_remote_setup_uses_remote_host_and_force(monkeypatch, backend):
     calls = []
     module = SimpleNamespace(setup_remote=_recording_function(calls, "setup"))
@@ -147,174 +141,17 @@ def test_remote_setup_uses_remote_host_and_force(monkeypatch, backend):
     assert calls == [("setup", ("render-host",), {"force": True})]
 
 
-def test_mitsuba_render_commands_forward_supported_remote_options(
-    monkeypatch,
-    tmp_path: Path,
-):
-    calls = []
-    module = SimpleNamespace(
-        render_still=_recording_function(calls, "still"),
-        render_live=_recording_function(calls, "live"),
-        record_video=_recording_function(calls, "record"),
-        benchmark=_recording_function(calls, "benchmark"),
-    )
-    monkeypatch.setattr(cli, "_module", lambda backend: module)
-    still_output = tmp_path / "still.png"
-    video_output = tmp_path / "video.mp4"
-
-    still_args = cli.build_parser().parse_args(
-        [
-            "still",
-            "--backend",
-            "mitsuba",
-            "--output",
-            str(still_output),
-            "--width",
-            "320",
-            "--height",
-            "180",
-            "--time",
-            "2.5",
-            "--samples",
-            "17",
-            "--host",
-            "render-host",
-        ]
-    )
-    live_args = cli.build_parser().parse_args(
-        [
-            "live",
-            "--backend",
-            "mitsuba",
-            "--width",
-            "321",
-            "--height",
-            "181",
-            "--fps",
-            "12",
-            "--duration",
-            "1.5",
-            "--samples",
-            "18",
-            "--host",
-            "render-host",
-        ]
-    )
-    record_args = cli.build_parser().parse_args(
-        [
-            "record",
-            "--backend",
-            "mitsuba",
-            "--output",
-            str(video_output),
-            "--duration",
-            "2.5",
-            "--fps",
-            "13",
-            "--width",
-            "322",
-            "--height",
-            "182",
-            "--samples",
-            "19",
-            "--host",
-            "render-host",
-        ]
-    )
-    benchmark_args = cli.build_parser().parse_args(
-        [
-            "benchmark",
-            "--backend",
-            "mitsuba",
-            "--frames",
-            "5",
-            "--width",
-            "323",
-            "--height",
-            "183",
-            "--fps",
-            "14",
-            "--warmup",
-            "2",
-            "--samples",
-            "20",
-            "--host",
-            "render-host",
-        ]
-    )
-
-    cli.run_still(still_args)
-    cli.run_live(live_args)
-    cli.run_record(record_args)
-    benchmark_result = cli.run_benchmark(benchmark_args)
-
-    assert calls == [
-        (
-            "still",
-            (),
-            {
-                "output_path": still_output,
-                "width": 320,
-                "height": 180,
-                "time_s": 2.5,
-                "samples": 17,
-                "host": "render-host",
-            },
-        ),
-        (
-            "live",
-            (),
-            {
-                "width": 321,
-                "height": 181,
-                "fps": 12,
-                "duration": 1.5,
-                "samples": 18,
-                "host": "render-host",
-            },
-        ),
-        (
-            "record",
-            (),
-            {
-                "output_path": video_output,
-                "duration": 2.5,
-                "fps": 13,
-                "width": 322,
-                "height": 182,
-                "samples": 19,
-                "host": "render-host",
-            },
-        ),
-        (
-            "benchmark",
-            (),
-            {
-                "frame_count": 5,
-                "width": 323,
-                "height": 183,
-                "fps": 14,
-                "warmup": 2,
-                "samples": 20,
-                "host": "render-host",
-            },
-        ),
-    ]
-    assert benchmark_result["results"]["mitsuba"] == {"backend": "benchmark"}
-
-
 @pytest.mark.parametrize(
     "arguments",
     (
-        ["still", "--backend", "mitsuba", "--aov", "depth"],
-        ["still", "--backend", "blender", "--render-mode", "realtime"],
+        ["still", "--backend", "warp-optix", "--aov", "depth"],
+        ["still", "--backend", "opengl", "--render-mode", "realtime"],
         ["still", "--backend", "opengl", "--samples", "8"],
         ["still", "--backend", "opengl", "--supersample", "2"],
         ["still", "--backend", "warp", "--host", "render-host"],
         ["still", "--backend", "warp-optix", "--samples", "8"],
         ["record", "--backend", "warp-optix", "--remote-warp"],
-        ["record", "--backend", "mitsuba", "--keep-frames"],
-        ["record", "--backend", "blender", "--keep-components"],
+        ["record", "--backend", "opengl", "--keep-components"],
         [
             "record",
             "--backend",
@@ -495,7 +332,7 @@ def test_benchmark_reports_total_failure_for_cli_exit(monkeypatch):
 
 def test_benchmark_keeps_partial_all_backend_results(monkeypatch):
     def module_for(backend):
-        if backend == "mitsuba":
+        if backend == "ovrtx":
             return SimpleNamespace(
                 benchmark=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("offline"))
             )
@@ -508,6 +345,6 @@ def test_benchmark_keeps_partial_all_backend_results(monkeypatch):
 
     assert result["success"] is True
     assert result["partial"] is True
-    assert result["failed_backends"] == ["mitsuba"]
+    assert result["failed_backends"] == ["ovrtx"]
     assert tuple(result["results"]) == EXPECTED_BACKENDS
     assert result["results"]["warp-optix"] == {"backend": "warp-optix"}

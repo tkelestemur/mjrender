@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mjrender.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
+from mjrender.backends import mujoco_warp, mujoco_warp_optix, ovrtx
 from mjrender.benchmarks import throughput
 
 
@@ -34,14 +34,8 @@ def test_benchmark_parser_defaults_are_portable_and_full_resolution():
 
     assert args.host == "render-host"
     assert (args.width, args.height) == (1280, 720)
-    assert args.backends == ["opengl", "warp", "warp-optix", "blender", "ovrtx", "mitsuba"]
+    assert args.backends == ["opengl", "warp", "warp-optix", "ovrtx"]
     assert args.samples == 32
-    assert args.blender_workers[-3:] == [48, 64, 96]
-    assert args.blender_cpu_threads is None
-    assert args.blender_denoiser == "OPTIX"
-    assert args.blender_persistent_data is True
-    assert args.blender_numa_bind is True
-    assert args.mitsuba_workers == [1, 2, 4, 8, 16, 32]
     assert args.output == Path("outputs/fps_benchmark.json")
     assert args.report == Path("outputs/fps_benchmark.md")
 
@@ -98,115 +92,6 @@ def test_ovrtx_benchmark_maps_full_product_path(monkeypatch, path):
     assert released == [True]
 
 
-def test_mitsuba_workers_are_distributed_round_robin_across_selected_gpus():
-    assert throughput._mitsuba_worker_gpus(7, [1, 3, 5]) == [1, 3, 5, 1, 3, 5, 1]
-
-    with pytest.raises(ValueError, match="At least one GPU"):
-        throughput._mitsuba_worker_gpus(1, [])
-
-
-def test_blender_warmup_rejects_successful_exit_without_ready_signal(monkeypatch, tmp_path):
-    commands = []
-    process = SimpleNamespace(poll=lambda: 0, returncode=0)
-    monkeypatch.setattr(
-        throughput.subprocess,
-        "Popen",
-        lambda command, **kwargs: commands.append((command, kwargs)) or process,
-    )
-    # Bound the old failure mode too: it waited until the twenty-minute deadline.
-    times = iter((0.0, 1201.0))
-    monkeypatch.setattr(throughput.time, "monotonic", lambda: next(times))
-    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "source"))
-
-    with pytest.raises(RuntimeError, match="Blender worker failed during warmup"):
-        throughput._blender_trial(
-            tmp_path / "blender",
-            tmp_path / "manifest.json",
-            tmp_path / "work",
-            workers=1,
-            gpus=[0],
-            frames=1,
-            warmup=0,
-            samples=4,
-            gpus_per_worker=1,
-            cpu_threads=1,
-            denoiser="OPTIX",
-            persistent_data=True,
-            max_bounces=12,
-            numa_bind=False,
-        )
-
-    command, options = commands[0]
-    assert "--python-use-system-env" in command
-    assert command[command.index("--python-exit-code") + 1] == "1"
-    assert options["env"]["PYTHONPATH"] == str(tmp_path / "source")
-
-
-def test_mitsuba_guided_denoiser_receives_rgb_albedo_and_normals():
-    image = np.arange(2 * 3 * 9, dtype=np.float32).reshape(2, 3, 9)
-    received = {}
-
-    def denoiser(rgb, albedo, normals):
-        received["rgb"] = rgb
-        received["albedo"] = albedo
-        received["normals"] = normals
-        return rgb + albedo + normals
-
-    denoised = throughput._mitsuba_denoise_rgb(image, denoiser)
-
-    np.testing.assert_array_equal(received["rgb"], image[:, :, :3])
-    np.testing.assert_array_equal(received["albedo"], image[:, :, 3:6])
-    np.testing.assert_array_equal(received["normals"], image[:, :, 6:9])
-    np.testing.assert_array_equal(
-        denoised,
-        image[:, :, :3] + image[:, :, 3:6] + image[:, :, 6:9],
-    )
-    np.testing.assert_array_equal(
-        throughput._mitsuba_denoise_rgb(image, None),
-        image[:, :, :3],
-    )
-
-
-def test_mitsuba_summary_reports_render_readback_and_throughput_fps():
-    results = [
-        {
-            "worker": 0,
-            "gpu": 3,
-            "render_seconds": 2.0,
-            "readback_seconds": 0.5,
-            "output_shape": [720, 1280, 3],
-            "checksum": 11,
-        },
-        {
-            "worker": 1,
-            "gpu": 1,
-            "render_seconds": 3.0,
-            "readback_seconds": 0.6,
-            "output_shape": [720, 1280, 3],
-            "checksum": 22,
-        },
-        {
-            "worker": 2,
-            "gpu": 3,
-            "render_seconds": 2.5,
-            "readback_seconds": 0.4,
-            "output_shape": [720, 1280, 3],
-            "checksum": 33,
-        },
-    ]
-
-    summary = throughput._summarize_mitsuba_results(results, workers=3, frames=4, wall_seconds=4.25)
-
-    assert summary["worker_gpus"] == [3, 1, 3]
-    assert summary["gpus_used"] == [1, 3]
-    assert summary["total_frames"] == 12
-    assert summary["render_fps"] == pytest.approx(4.0)
-    assert summary["readback_fps"] == pytest.approx(20.0)
-    assert summary["throughput_fps"] == pytest.approx(12 / 3.6)
-    assert summary["wall_seconds"] == 4.25
-    assert summary["checksums"] == [11, 22, 33]
-
-
 def test_setup_remote_sets_up_each_runtime(monkeypatch):
     monkeypatch.setattr(
         mujoco_warp_optix,
@@ -219,24 +104,12 @@ def test_setup_remote_sets_up_each_runtime(monkeypatch):
         lambda host, force: {"host": host, "force": force},
     )
     monkeypatch.setattr(ovrtx, "setup_remote", lambda host: {"backend": "ovrtx", "host": host})
-    monkeypatch.setattr(
-        mitsuba,
-        "setup_remote",
-        lambda host: {"backend": "mitsuba", "host": host},
-    )
-    monkeypatch.setattr(
-        throughput,
-        "_setup_blender",
-        lambda host: {"backend": "blender", "host": host},
-    )
 
     setup = throughput.setup_remote("render-host")
 
     assert setup["warp_project"] == {"host": "render-host", "force": True}
     assert setup["warp-optix"] == {"backend": "warp-optix", "host": "render-host"}
     assert setup["ovrtx"] == {"backend": "ovrtx", "host": "render-host"}
-    assert setup["mitsuba"] == {"backend": "mitsuba", "host": "render-host"}
-    assert setup["blender"] == {"backend": "blender", "host": "render-host"}
 
 
 @pytest.mark.parametrize(
@@ -244,11 +117,6 @@ def test_setup_remote_sets_up_each_runtime(monkeypatch):
     [
         (throughput._remote_uv_command, ".cache/mjrender", "$PWD/source/src"),
         (throughput._remote_ovrtx_command, "code/mjrender_ovrtx", "$PWD/source"),
-        (
-            throughput._remote_mitsuba_command,
-            "code/mjrender_mitsuba",
-            "$PWD/source",
-        ),
     ],
 )
 def test_remote_benchmark_commands_use_packaged_module(
@@ -263,16 +131,16 @@ def test_remote_benchmark_commands_use_packaged_module(
     assert ".venv/bin/python -m mjrender.benchmarks.throughput __hardware" in command
 
 
-def test_run_suite_routes_mitsuba_sweep_to_remote_runtime(monkeypatch):
+def test_run_suite_routes_ovrtx_sweep_to_remote_runtime(monkeypatch):
     args = throughput.build_parser().parse_args(
         [
             "--backends",
-            "mitsuba",
+            "ovrtx",
             "--no-setup",
             "--gpus",
             "1,3",
-            "--mitsuba-workers",
-            "2,4",
+            "--ovrtx-batches",
+            "1,4",
             "--frames",
             "5",
         ]
@@ -293,37 +161,31 @@ def test_run_suite_routes_mitsuba_sweep_to_remote_runtime(monkeypatch):
                 ],
             }
         if "__prepare" in command:
-            return {
-                "blender_manifest": "/tmp/blender.json",
-                "ovrtx_bundle": "/tmp/ovrtx.json",
-                "mitsuba_bundle": "/tmp/mitsuba.json",
-            }
-        workers = 2 if "--workers 2" in command else 4
+            return {"ovrtx_bundle": "/tmp/ovrtx.json"}
+        envs = 1 if "--environments 1" in command else 4
         return {
-            "workers": workers,
+            "batch_per_gpu": envs,
+            "gpu_processes": 2,
+            "total_environments": envs * 2,
             "gpus_used": [1, 3],
-            "total_frames": workers * 5,
-            "render_fps": float(workers),
-            "readback_fps": 100.0,
-            "rgb_fps": float(workers),
-            "throughput_fps": float(workers),
-            "checksums": list(range(workers)),
+            "render_fps": float(envs),
+            "throughput_fps": float(envs),
         }
 
     monkeypatch.setattr(throughput, "_remote_result", fake_remote_result)
 
     result = throughput.run_suite(args)
 
-    trials = result["results"]["mitsuba"]["trials"]
-    assert [trial["workers"] for trial in trials] == [2, 4]
-    assert result["results"]["mitsuba"]["best"]["workers"] == 4
-    mitsuba_commands = [command for command in commands if "__mitsuba" in command]
-    assert len(mitsuba_commands) == 2
+    trials = result["results"]["ovrtx"]["trials"]
+    assert [trial["batch_per_gpu"] for trial in trials] == [1, 4]
+    assert result["results"]["ovrtx"]["best"]["batch_per_gpu"] == 4
+    ovrtx_commands = [command for command in commands if "__ovrtx" in command]
+    assert len(ovrtx_commands) == 2
     assert all(
-        'cd "$HOME/code/mjrender_mitsuba"' in command
+        'cd "$HOME/code/mjrender_ovrtx"' in command
         and 'PYTHONPATH="$PWD/source"' in command
         and "--gpus 1,3" in command
-        for command in mitsuba_commands
+        for command in ovrtx_commands
     )
 
 

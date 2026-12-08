@@ -39,16 +39,10 @@ dependencies. The direct dependencies are:
 Binary wheels can contain separately licensed components. Their installed metadata and
 notices remain authoritative.
 
-## External renderer applications and remote runtimes
+## Remote runtimes
 
 These components are installed or downloaded separately and are not redistributed in
 this repository.
-
-### Blender
-
-[Blender](https://www.blender.org/about/license/) is an external application licensed
-under GPL-3.0-or-later. `mjrender` launches Blender as an isolated process and
-does not vendor Blender or a `bpy` wheel.
 
 ### NVIDIA warp-optix
 
@@ -71,23 +65,3 @@ product-specific terms, not this project's Apache-2.0 license. Those terms inclu
 restrictions concerning third-party disclosure of benchmark, competitive-analysis,
 regression, and performance results. Obtain any required permission before publishing
 such results.
-
-### Mitsuba 3
-
-The remote Mitsuba environment installs
-[`mitsuba==3.9.1`](https://github.com/mitsuba-renderer/mitsuba3) and its Dr.Jit runtime
-from Python wheels. Mitsuba's upstream license is BSD-3-Clause with an additional
-enhancement grant; consult the license included with the installed distribution.
-
-### Cosmos 3
-
-Cosmos is optional and runs in a separate remote environment:
-
-- [`vllm==0.34.0`](https://github.com/vllm-project/vllm), Apache-2.0
-- [`vllm-omni`](https://github.com/vllm-project/vllm-omni), Apache-2.0, pinned to
-  commit `06a28821a7f72bdb436c3df656b10f67fded0846`
-- [`nvidia/Cosmos3-Super`](https://huggingface.co/nvidia/Cosmos3-Super), OpenMDW-1.1
-
-The model weights are downloaded to the remote model cache and are not part of this
-repository. Model use and redistribution remain subject to the model card and
-OpenMDW-1.1 terms.

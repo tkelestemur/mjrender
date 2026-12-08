@@ -14,7 +14,6 @@ from mjrender.backends import mujoco_warp as warp
 from mjrender.backends import mujoco_warp_optix as optix
 from mjrender.benchmarks import throughput
 from mjrender.scene import create_model_and_data, set_scene_time
-from mjrender.workflows import cosmos3
 
 
 def test_optix_runtime_pins_release_and_wheel():
@@ -195,23 +194,6 @@ def test_setup_cache_is_separate_for_warp_and_optix(monkeypatch):
     assert 'root="$HOME/.cache/mjrender_warp_optix"' in script
     assert 'runtime="$incoming/runtime/warp-optix"' in script
     assert "--frozen --no-dev" in script
-
-
-@pytest.mark.parametrize("video", (False, True))
-def test_cosmos_optix_sources_are_remote(monkeypatch, tmp_path, video):
-    render = Mock(return_value={})
-    module = SimpleNamespace(render_still=render, record_video=render)
-    monkeypatch.setattr(cosmos3, "load_backend", lambda name: module)
-    if video:
-        cosmos3._render_source_video(
-            "warp-optix", tmp_path / "source.mp4", 16, 16, 3, 6, 4, "render-host"
-        )
-    else:
-        cosmos3._render_source_still(
-            "warp-optix", tmp_path / "source.png", 16, 16, 4, "render-host"
-        )
-    assert render.call_args.kwargs["local"] is False
-    assert render.call_args.kwargs["host"] == "render-host"
 
 
 def test_throughput_sweeps_use_separate_warp_runtimes(monkeypatch):

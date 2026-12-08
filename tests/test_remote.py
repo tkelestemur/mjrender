@@ -103,9 +103,9 @@ def test_linux_stat_parser_handles_spaces_and_parentheses_in_process_name():
 
 def test_worker_cleanup_revalidates_identity_immediately_before_each_signal():
     script = worker_cleanup_script(
-        "code/mjrender_mitsuba",
+        "code/mjrender_ovrtx",
         ".jobs/example",
-        "mjrender.backends.mitsuba",
+        "mjrender.backends.ovrtx",
         "worker*.pid",
     )
 
@@ -134,8 +134,8 @@ def test_worker_cleanup_revalidates_identity_immediately_before_each_signal():
 def test_worker_cleanup_rejects_unsafe_paths(remote_job, pid_pattern):
     with pytest.raises(ValueError, match="Unsafe"):
         worker_cleanup_script(
-            "code/mjrender_mitsuba",
+            "code/mjrender_ovrtx",
             remote_job,
-            "mjrender.backends.mitsuba",
+            "mjrender.backends.ovrtx",
             pid_pattern,
         )

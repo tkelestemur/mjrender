@@ -22,16 +22,16 @@ def test_record_parser_accepts_all_backends():
     assert args.keep_components is False
 
 
-def test_tiled_compositor_labels_six_synchronized_videos(tmp_path: Path):
+def test_tiled_compositor_labels_four_synchronized_videos(tmp_path: Path):
     assert tuple(main.BACKEND_MODULES) == BACKEND_ORDER
-    assert "Mitsuba" in BACKEND_TITLES["mitsuba"]
-    assert len(BACKEND_ORDER) == 6
+    assert len(BACKEND_ORDER) == 4
     assert "OptiX" in BACKEND_TITLES["warp-optix"]
+    assert "ovrtx" in BACKEND_TITLES["ovrtx"]
 
     paths = {}
     for index, backend in enumerate(BACKEND_ORDER, start=1):
         path = tmp_path / f"{backend}.mp4"
-        frame = np.full((36, 64, 3), index * 30, dtype=np.uint8)
+        frame = np.full((36, 64, 3), index * 40, dtype=np.uint8)
         write_video((frame.copy() for _ in range(2)), path, fps=2)
         paths[backend] = path
 
@@ -43,12 +43,12 @@ def test_tiled_compositor_labels_six_synchronized_videos(tmp_path: Path):
     finally:
         reader.close()
 
-    assert first.shape == (72, 192, 3)
+    assert first.shape == (72, 128, 3)
     assert second.shape == first.shape
     assert result["frames"] == 2
-    assert result["width"] == 192
+    assert result["width"] == 128
     assert result["height"] == 72
-    assert result["columns"] == 3
+    assert result["columns"] == 2
     assert result["rows"] == 2
     assert result["video_fps"] == 2
 
@@ -134,12 +134,6 @@ def test_tiled_worker_commands_route_mode_only_to_ovrtx(tmp_path: Path):
         "render-host",
         "--render-mode",
         "realtime",
-    ]
-    assert commands["mitsuba"][-4:] == [
-        "--samples",
-        "19",
-        "--host",
-        "render-host",
     ]
     assert commands["warp-optix"][-4:] == [
         "--supersample",
@@ -233,9 +227,9 @@ def test_tiled_compositor_rejects_mismatched_frame_rate(tmp_path: Path):
     for index, backend in enumerate(BACKEND_ORDER, start=1):
         path = tmp_path / f"{backend}.mp4"
         frame = np.full((36, 64, 3), index * 30, dtype=np.uint8)
-        component_fps = 3 if backend == "mitsuba" else 2
+        component_fps = 3 if backend == "ovrtx" else 2
         write_video((frame.copy() for _ in range(2)), path, fps=component_fps)
         paths[backend] = path
 
-    with pytest.raises(ValueError, match="Mitsuba|mitsuba"):
+    with pytest.raises(ValueError, match="ovrtx"):
         compose_tiled_video(paths, tmp_path / "tiled.mp4", 1.0, 2, 64, 36)

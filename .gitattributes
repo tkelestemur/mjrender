@@ -8,8 +8,5 @@
 *.usd binary
 *.usdc binary
 
-# Refreshed renderer videos use Git LFS. Retained historical Cosmos clips stay as-is.
+# Refreshed renderer videos use Git LFS.
 videos/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
-videos/cosmos3_super_depth.mp4 -filter -diff -merge -text
-videos/cosmos3_super_depth_conditioning/depth.mp4 -filter -diff -merge -text
-videos/cosmos3_super_depth_conditioning/input.mp4 -filter -diff -merge -text

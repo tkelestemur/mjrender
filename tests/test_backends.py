@@ -6,7 +6,6 @@ import pytest
 
 import mjrender
 from mjrender import cli
-from mjrender.backends import blender as render_blender
 from mjrender.backends import mujoco_opengl as render_mujoco_opengl
 
 
@@ -29,9 +28,7 @@ def test_public_package_exposes_functional_backend_discovery():
         "opengl",
         "warp",
         "warp-optix",
-        "blender",
         "ovrtx",
-        "mitsuba",
     )
     assert mjrender.load_backend("opengl").BACKEND_NAME == "opengl"
 
@@ -56,24 +53,6 @@ def test_opengl_smoke_frame():
     assert frame.shape == (90, 160, 3)
     assert frame.dtype == np.uint8
     assert frame.std() > 5.0
-
-
-@pytest.mark.integration
-def test_blender_installation_is_detected():
-    blender = render_blender.backend_status()
-
-    assert blender["available"] is True
-    assert blender["version"]
-
-
-def test_blender_status_reports_missing_binary_without_failing(monkeypatch):
-    monkeypatch.setattr(render_blender, "find_blender", lambda: None)
-
-    status = render_blender.backend_status()
-
-    assert status["backend"] == "blender"
-    assert status["available"] is False
-    assert status["binary"] is None
 
 
 def test_opengl_record_separates_render_and_encode_timing(tmp_path, monkeypatch):

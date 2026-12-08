@@ -5,13 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from mjrender.backends import mitsuba, mujoco_warp_optix, ovrtx
-from mjrender.workflows import cosmos3
+from mjrender.backends import mujoco_warp_optix, ovrtx
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("backend", ("warp", "warp-optix", "mitsuba", "ovrtx"))
+@pytest.mark.parametrize("backend", ("warp", "warp-optix", "ovrtx"))
 def test_shared_runtime_dependencies_match_the_main_lock(backend):
     main = tomllib.loads((ROOT / "uv.lock").read_text())
     remote = tomllib.loads((ROOT / "runtime" / backend / "uv.lock").read_text())
@@ -30,7 +29,6 @@ def test_reported_remote_versions_match_runtime_pins():
                 "warp-optix": mujoco_warp_optix.WARP_OPTIX_VERSION,
             },
         ),
-        ("mitsuba", {"mitsuba": mitsuba.MITSUBA_VERSION}),
         ("ovrtx", {"ovrtx": ovrtx.OVRTX_VERSION, "ovstage": ovrtx.OVSTAGE_VERSION}),
     ):
         project = tomllib.loads((ROOT / "runtime" / backend / "pyproject.toml").read_text())
@@ -41,22 +39,10 @@ def test_reported_remote_versions_match_runtime_pins():
             assert locked[name] == version
 
 
-def test_cosmos_setup_matches_manifest_and_resolves_packages_together():
-    manifest = tomllib.loads((ROOT / "runtime/cosmos/manifest.toml").read_text())
-    assert manifest["python-packages"]["vllm"] == cosmos3.VLLM_VERSION
-    assert manifest["python-packages"]["vllm-omni-commit"] == cosmos3.VLLM_OMNI_COMMIT
-    script = cosmos3._remote_setup_script()
-    assert script.count('"$uv_bin" pip install') == 1
-    assert f"vllm=={cosmos3.VLLM_VERSION}" in script
-    assert "direct_url.json" in script
-    assert 'origin.get("vcs_info", {}).get("commit_id")' in script
-
-
 def test_python_version_support_covers_312_through_314():
     for rel in (
         Path("pyproject.toml"),
         Path("runtime/warp/pyproject.toml"),
-        Path("runtime/mitsuba/pyproject.toml"),
         Path("runtime/ovrtx/pyproject.toml"),
     ):
         project = tomllib.loads((ROOT / rel).read_text())

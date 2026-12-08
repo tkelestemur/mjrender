@@ -55,34 +55,6 @@ def test_gamma_matches_previous_response_for_every_input_byte(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_filmic_kernel_matches_firefly_filter_and_tone_curve(device):
-    source = np.random.default_rng(7).uniform(0, 4, (7, 9, 3)).astype(np.float32)
-    source[0, 0] = 10000  # isolated outlier at a clamped border
-    source[3:6, 3:6] = 100  # supported highlight must survive
-    padded = np.pad(source, ((1, 1), (1, 1), (0, 0)), mode="edge")
-    neighbors = [
-        padded[y : y + 7, x : x + 9] for y in range(3) for x in range(3) if (y, x) != (1, 1)
-    ]
-    median = np.median(neighbors, axis=0)
-    weights = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    outliers = (source @ weights > 5 * (median @ weights) + 1) & (source.max(axis=2) > 8)
-    linear = np.maximum(0, np.where(outliers[..., None], median, source) * 0.36)
-    mapped = (linear * (2.51 * linear + 0.03)) / (linear * (2.43 * linear + 0.59) + 0.14)
-    mapped = np.clip(mapped, 0, 1)
-    srgb = np.where(mapped <= 0.0031308, 12.92 * mapped, 1.055 * mapped ** (1 / 2.4) - 0.055)
-    reference = np.rint(srgb * 255).astype(np.uint8)
-    output = pixels.rgb_buffer(9, 7, device=device)
-    wp.launch(
-        pixels.filmic_rgb,
-        dim=(7, 9),
-        inputs=[wp.array(source, dtype=float, device=device), 0.36],
-        outputs=[output],
-        device=device,
-    )
-    np.testing.assert_allclose(output.numpy(), reference, atol=1, rtol=0)
-
-
-@pytest.mark.parametrize("device", DEVICES)
 def test_composition_places_tiles_and_blends_static_overlay(device):
     source = np.full((2, 3, 3), [20, 40, 60], dtype=np.uint8)
     overlay = np.zeros((4, 6, 4), dtype=np.uint8)

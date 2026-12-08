@@ -5,7 +5,6 @@ from __future__ import annotations
 import warp as wp
 
 wp.set_module_options({"enable_backward": False})
-_Values8 = wp.types.vector(length=8, dtype=wp.float32)
 
 
 @wp.func
@@ -151,41 +150,6 @@ def extract_seg_batch(
 
 
 @wp.kernel
-def transform_mesh_vertices(
-    local_vertices: wp.array[wp.vec3],
-    geom_xpos: wp.array2d[wp.vec3],
-    geom_xmat: wp.array2d[wp.mat33],
-    world_id: int,
-    geom_id: int,
-    out_vertices: wp.array[float],
-):
-    """Transform local mesh vertices into world space directly on GPU for DLPack renderers."""
-    i = wp.tid()
-    v = geom_xmat[world_id, geom_id] * local_vertices[i] + geom_xpos[world_id, geom_id]
-    base = i * 3
-    out_vertices[base + 0] = v[0]
-    out_vertices[base + 1] = v[1]
-    out_vertices[base + 2] = v[2]
-
-
-@wp.kernel
-def transform_mesh_normals(
-    local_normals: wp.array[wp.vec3],
-    geom_xmat: wp.array2d[wp.mat33],
-    world_id: int,
-    geom_id: int,
-    out_normals: wp.array[float],
-):
-    """Rotate local vertex normals into world space directly on GPU for DLPack renderers."""
-    i = wp.tid()
-    n = geom_xmat[world_id, geom_id] * local_normals[i]
-    base = i * 3
-    out_normals[base + 0] = n[0]
-    out_normals[base + 1] = n[1]
-    out_normals[base + 2] = n[2]
-
-
-@wp.kernel
 def pack_point_instancer_poses(
     geom_xpos: wp.array2d[wp.vec3],
     geom_xquat: wp.array2d[wp.quat],
@@ -239,48 +203,6 @@ def gamma_rgb(source: wp.array3d[wp.uint8], gamma: float, output: wp.array3d[wp.
 def copy_rgb(source: wp.array3d[wp.uint8], output: wp.array3d[wp.uint8]):
     y, x, channel = wp.tid()
     output[y, x, channel] = source[y, x, channel]
-
-
-@wp.func
-def _neighbor_median(source: wp.array3d[float], y: int, x: int, channel: int):
-    values = _Values8(0.0)
-    index = int(0)  # noqa: UP018 - mutable loop variable in Warp's code generator
-    for dy in range(-1, 2):
-        for dx in range(-1, 2):
-            if dy != 0 or dx != 0:
-                sy = wp.clamp(y + dy, 0, source.shape[0] - 1)
-                sx = wp.clamp(x + dx, 0, source.shape[1] - 1)
-                values[index] = source[sy, sx, channel]
-                index += 1
-    for i in range(1, 8):
-        for j in range(i, 0, -1):
-            if values[j] < values[j - 1]:
-                temporary = values[j]
-                values[j] = values[j - 1]
-                values[j - 1] = temporary
-    return 0.5 * (values[3] + values[4])
-
-
-@wp.kernel
-def filmic_rgb(source: wp.array3d[float], exposure: float, output: wp.array3d[wp.uint8]):
-    y, x = wp.tid()
-    linear = wp.vec3(source[y, x, 0], source[y, x, 1], source[y, x, 2])
-    median = wp.vec3(
-        _neighbor_median(source, y, x, 0),
-        _neighbor_median(source, y, x, 1),
-        _neighbor_median(source, y, x, 2),
-    )
-    weights = wp.vec3(0.2126, 0.7152, 0.0722)
-    if wp.dot(linear, weights) > 5.0 * wp.dot(median, weights) + 1.0 and wp.max(linear) > 8.0:
-        linear = median
-    for channel in range(3):
-        value = wp.max(0.0, linear[channel] * exposure)
-        mapped = (value * (2.51 * value + 0.03)) / (value * (2.43 * value + 0.59) + 0.14)
-        mapped = wp.clamp(mapped, 0.0, 1.0)
-        srgb = 12.92 * mapped
-        if mapped > 0.0031308:
-            srgb = 1.055 * wp.pow(mapped, 1.0 / 2.4) - 0.055
-        output[y, x, channel] = _byte(srgb * 255.0)
 
 
 @wp.kernel

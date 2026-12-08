@@ -73,7 +73,7 @@ def _add_remote_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--host",
         default=DEFAULT_RENDER_HOST,
-        help="Linux GPU SSH host for remote Warp, ovrtx, or Mitsuba rendering",
+        help="Linux GPU SSH host for remote Warp, Warp + OptiX, or ovrtx rendering",
     )
     parser.add_argument(
         "--remote-warp",
@@ -88,7 +88,7 @@ def _add_quality_options(parser: argparse.ArgumentParser) -> None:
         "--samples",
         type=_positive_int,
         default=DEFAULT_PATH_TRACING_SAMPLES,
-        help="Blender, ovrtx, or Mitsuba path-tracing samples",
+        help="ovrtx path-tracing samples",
     )
 
 
@@ -121,7 +121,7 @@ def _add_render_options(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Render one canonical Franka FR3 scene with six pipelines."
+        description="Render one canonical Franka FR3 scene with four GPU-accelerated pipelines."
     )
     parser.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -167,12 +167,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_RECORDING_DURATION,
     )
     record_parser.add_argument("--output", type=Path)
-    record_parser.add_argument("--keep-frames", action="store_true")
     record_parser.set_defaults(render_mode="pathtraced")
     record_parser.add_argument(
         "--keep-components",
         action="store_true",
-        help="Keep the six source MP4s next to an --backend all output",
+        help="Keep the four source MP4s next to an --backend all output",
     )
 
     benchmark_parser = subparsers.add_parser(
@@ -187,64 +186,6 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark_parser.add_argument("--frames", type=_positive_int, default=10)
     benchmark_parser.add_argument("--warmup", type=_nonnegative_int, default=3)
     benchmark_parser.add_argument("--output", type=Path, help="Optional JSON result path")
-
-    cosmos_parser = subparsers.add_parser(
-        "cosmos", help="Turn simulated renders into photoreal video with Cosmos3-Super"
-    )
-    cosmos_actions = cosmos_parser.add_subparsers(dest="cosmos_action", required=True)
-
-    cosmos_status = cosmos_actions.add_parser("status", help="Probe the remote runtime and server")
-    cosmos_status.add_argument("--host", default=DEFAULT_RENDER_HOST)
-    cosmos_status.add_argument("--port", type=_positive_int, default=8091)
-
-    cosmos_setup = cosmos_actions.add_parser("setup", help="Install the pinned remote uv runtime")
-    cosmos_setup.add_argument("--host", default=DEFAULT_RENDER_HOST)
-    cosmos_setup.add_argument("--force", action="store_true")
-
-    cosmos_start = cosmos_actions.add_parser(
-        "start", help="Start the persistent 64B BF16 service on the remote GPU host"
-    )
-    cosmos_start.add_argument("--host", default=DEFAULT_RENDER_HOST)
-    cosmos_start.add_argument("--port", type=_positive_int, default=8091)
-    cosmos_start.add_argument("--no-wait", action="store_true")
-
-    cosmos_stop = cosmos_actions.add_parser("stop", help="Stop the remote Cosmos service")
-    cosmos_stop.add_argument("--host", default=DEFAULT_RENDER_HOST)
-
-    cosmos_enhance = cosmos_actions.add_parser(
-        "enhance", help="Render a source and generatively enhance it"
-    )
-    cosmos_enhance.add_argument("--backend", choices=backend_names(), default="blender")
-    cosmos_enhance.add_argument(
-        "--mode",
-        choices=["i2v", "v2v", "depth", "seg", "depth-seg"],
-        default="depth",
-        help="Depth is the quality preset; I2V accepts a single rendered image",
-    )
-    cosmos_enhance.add_argument(
-        "--input", type=Path, help="Use an existing rendered image/video instead of rendering"
-    )
-    cosmos_enhance.add_argument("--output", type=Path)
-    cosmos_enhance.add_argument("--preview", type=Path)
-    cosmos_enhance.add_argument("--host", default=DEFAULT_RENDER_HOST)
-    cosmos_enhance.add_argument("--port", type=_positive_int, default=8091)
-    cosmos_enhance.add_argument("--width", type=_positive_int, default=DEFAULT_WIDTH)
-    cosmos_enhance.add_argument("--height", type=_positive_int, default=DEFAULT_HEIGHT)
-    cosmos_enhance.add_argument(
-        "--frames",
-        type=_positive_int,
-        help="Default: 189 for I2V/V2V, 121 for transfer control",
-    )
-    cosmos_enhance.add_argument("--fps", type=_positive_int, default=24)
-    cosmos_enhance.add_argument("--steps", type=_positive_int, default=50)
-    cosmos_enhance.add_argument("--guidance", type=float)
-    cosmos_enhance.add_argument("--flow-shift", type=float)
-    cosmos_enhance.add_argument("--seed", type=int, default=17)
-    cosmos_enhance.add_argument("--samples", type=_positive_int, default=256)
-    cosmos_enhance.add_argument("--prompt")
-    cosmos_enhance.add_argument("--negative-prompt")
-    cosmos_enhance.add_argument("--no-start", action="store_true")
-    cosmos_enhance.add_argument("--keep-bundle", action="store_true")
     return parser
 
 
@@ -283,7 +224,7 @@ def run_setup(args: argparse.Namespace) -> dict[str, object]:
         if args.remote_warp:
             return module.setup_remote(args.host, force=args.force)
         return module.backend_status()
-    if args.backend in ("warp-optix", "ovrtx", "mitsuba"):
+    if args.backend in ("warp-optix", "ovrtx"):
         return _module(args.backend).setup_remote(args.host, force=args.force)
     return _module(args.backend).backend_status()
 
@@ -308,14 +249,6 @@ def run_still(args: argparse.Namespace) -> dict[str, object]:
             host=args.host,
             local=args.backend == "warp" and not args.remote_warp,
         )
-    if args.backend == "blender":
-        return module.render_still(
-            output_path=output,
-            width=args.width,
-            height=args.height,
-            time_s=args.time,
-            samples=args.samples,
-        )
     if args.backend == "ovrtx":
         return module.render_still(
             output_path=output,
@@ -327,15 +260,6 @@ def run_still(args: argparse.Namespace) -> dict[str, object]:
             render_mode=args.render_mode,
             aovs=tuple(args.aovs),
             aov_output_dir=args.aov_output_dir,
-        )
-    if args.backend == "mitsuba":
-        return module.render_still(
-            output_path=output,
-            width=args.width,
-            height=args.height,
-            time_s=args.time,
-            samples=args.samples,
-            host=args.host,
         )
     raise AssertionError(f"Unhandled backend: {args.backend}")
 
@@ -359,14 +283,6 @@ def run_live(args: argparse.Namespace) -> dict[str, object]:
             host=args.host,
             local=args.backend == "warp" and not args.remote_warp,
         )
-    if args.backend == "blender":
-        return module.render_live(
-            width=args.width,
-            height=args.height,
-            fps=args.fps,
-            duration=args.duration,
-            samples=args.samples,
-        )
     if args.backend == "ovrtx":
         return module.render_live(
             width=args.width,
@@ -378,15 +294,6 @@ def run_live(args: argparse.Namespace) -> dict[str, object]:
             render_mode=args.render_mode,
             aovs=tuple(args.aovs),
             aov_output_dir=args.aov_output_dir,
-        )
-    if args.backend == "mitsuba":
-        return module.render_live(
-            width=args.width,
-            height=args.height,
-            fps=args.fps,
-            duration=args.duration,
-            samples=args.samples,
-            host=args.host,
         )
     raise AssertionError(f"Unhandled backend: {args.backend}")
 
@@ -429,16 +336,6 @@ def run_record(args: argparse.Namespace) -> dict[str, object]:
             host=args.host,
             local=args.backend == "warp" and not args.remote_warp,
         )
-    if args.backend == "blender":
-        return module.record_video(
-            output_path=output,
-            duration=args.duration,
-            fps=args.fps,
-            width=args.width,
-            height=args.height,
-            samples=args.samples,
-            keep_frames=args.keep_frames,
-        )
     if args.backend == "ovrtx":
         return module.record_video(
             output_path=output,
@@ -451,16 +348,6 @@ def run_record(args: argparse.Namespace) -> dict[str, object]:
             render_mode=args.render_mode,
             aovs=tuple(args.aovs),
             aov_output_dir=args.aov_output_dir,
-        )
-    if args.backend == "mitsuba":
-        return module.record_video(
-            output_path=output,
-            duration=args.duration,
-            fps=args.fps,
-            width=args.width,
-            height=args.height,
-            samples=args.samples,
-            host=args.host,
         )
     raise AssertionError(f"Unhandled backend: {args.backend}")
 
@@ -486,15 +373,6 @@ def _benchmark_one(backend: str, args: argparse.Namespace) -> dict[str, object]:
             host=args.host,
             local=backend == "warp" and not args.remote_warp,
         )
-    if backend == "blender":
-        return module.benchmark(
-            frame_count=args.frames,
-            width=args.width,
-            height=args.height,
-            fps=args.fps,
-            warmup=args.warmup,
-            samples=args.samples,
-        )
     if backend == "ovrtx":
         return module.benchmark(
             frame_count=args.frames,
@@ -507,16 +385,6 @@ def _benchmark_one(backend: str, args: argparse.Namespace) -> dict[str, object]:
             render_mode=args.render_mode,
             aovs=tuple(args.aovs),
             aov_output_dir=args.aov_output_dir,
-        )
-    if backend == "mitsuba":
-        return module.benchmark(
-            frame_count=args.frames,
-            width=args.width,
-            height=args.height,
-            fps=args.fps,
-            warmup=args.warmup,
-            samples=args.samples,
-            host=args.host,
         )
     raise AssertionError(f"Unhandled backend: {backend}")
 
@@ -552,50 +420,6 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, object]:
     return result
 
 
-def run_cosmos(args: argparse.Namespace) -> dict[str, object]:
-    from mjrender.workflows import cosmos3
-
-    if args.cosmos_action == "status":
-        return cosmos3.backend_status(args.host, args.port)
-    if args.cosmos_action == "setup":
-        return cosmos3.setup_remote(args.host, args.force)
-    if args.cosmos_action == "start":
-        return cosmos3.start_server(args.host, args.port, cosmos3.DEFAULT_MODEL, not args.no_wait)
-    if args.cosmos_action == "stop":
-        return cosmos3.stop_server(args.host)
-    if args.cosmos_action == "enhance":
-        outputs = output_directory()
-        output = args.output or (outputs / f"cosmos3_super_{args.mode}.mp4")
-        preview = args.preview or (outputs / f"cosmos3_super_{args.mode}.png")
-        kwargs = {}
-        if args.prompt is not None:
-            kwargs["prompt"] = args.prompt
-        if args.negative_prompt is not None:
-            kwargs["negative_prompt"] = args.negative_prompt
-        return cosmos3.enhance_render(
-            output,
-            backend=args.backend,
-            mode=args.mode,
-            input_path=args.input,
-            host=args.host,
-            port=args.port,
-            width=args.width,
-            height=args.height,
-            frames=args.frames,
-            fps=args.fps,
-            steps=args.steps,
-            guidance=args.guidance,
-            flow_shift=args.flow_shift,
-            seed=args.seed,
-            samples=args.samples,
-            preview_path=preview,
-            start_if_needed=not args.no_start,
-            keep_bundle=args.keep_bundle,
-            **kwargs,
-        )
-    raise AssertionError(f"Unhandled Cosmos action: {args.cosmos_action}")
-
-
 def _explicit_options(argv: list[str]) -> set[str]:
     return {token.partition("=")[0] for token in argv if token.startswith("--") and token != "--"}
 
@@ -607,14 +431,13 @@ def _validate_backend_options(args: argparse.Namespace, argv: list[str]) -> None
     options = _explicit_options(argv)
 
     allowed_backends = {
-        "--host": {"warp", "warp-optix", "ovrtx", "mitsuba", "all"},
+        "--host": {"warp", "warp-optix", "ovrtx", "all"},
         "--remote-warp": {"warp", "all"},
         "--supersample": {"warp", "warp-optix", "all"},
-        "--samples": {"blender", "ovrtx", "mitsuba", "all"},
+        "--samples": {"ovrtx", "all"},
         "--render-mode": {"ovrtx", "all"},
         "--aov": {"ovrtx"},
         "--aov-output-dir": {"ovrtx"},
-        "--keep-frames": {"blender"},
         "--keep-components": {"all"},
     }
     for option, supported in allowed_backends.items():
@@ -632,7 +455,7 @@ def _validate_backend_options(args: argparse.Namespace, argv: list[str]) -> None
     if backend == "warp" and "--host" in options and not args.remote_warp:
         raise ValueError("--host affects Warp only when --remote-warp is enabled")
     if args.command == "setup" and "--force" in options:
-        remote_setup = backend in {"warp-optix", "ovrtx", "mitsuba"} or (
+        remote_setup = backend in {"warp-optix", "ovrtx"} or (
             backend == "warp" and args.remote_warp
         )
         if not remote_setup:
@@ -651,7 +474,6 @@ def main(argv: list[str] | None = None) -> int:
         "live": lambda: run_live(args),
         "record": lambda: run_record(args),
         "benchmark": lambda: run_benchmark(args),
-        "cosmos": lambda: run_cosmos(args),
     }
     try:
         _validate_backend_options(args, raw_argv)

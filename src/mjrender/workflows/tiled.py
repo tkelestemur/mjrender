@@ -370,12 +370,8 @@ def _backend_command(
             command.extend(("--remote-warp", "--host", host))
     elif backend == "warp-optix":
         command.extend(("--supersample", str(supersample), "--host", host))
-    elif backend == "blender":
-        command.extend(("--samples", str(samples)))
     elif backend == "ovrtx":
         command.extend(("--samples", str(samples), "--host", host, "--render-mode", render_mode))
-    elif backend == "mitsuba":
-        command.extend(("--samples", str(samples), "--host", host))
     return command
 
 

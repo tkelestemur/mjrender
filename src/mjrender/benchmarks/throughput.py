@@ -2,8 +2,8 @@
 
 The public entry point runs from macOS and coordinates workers on an SSH host. Internal
 worker modes deliberately keep heavyweight renderer imports out of the parent process so
-GPU selection environment variables are applied before EGL, CUDA, Warp, Blender, ovrtx, or
-Mitsuba are initialized.
+GPU selection environment variables are applied before EGL, CUDA, Warp, or ovrtx are
+initialized.
 """
 
 from __future__ import annotations
@@ -34,14 +34,8 @@ ROOT = Path.cwd().resolve()
 REMOTE_ROOT = ".cache/mjrender"
 OPTIX_REMOTE_ROOT = ".cache/mjrender_warp_optix"
 OVRTX_REMOTE_ROOT = "code/mjrender_ovrtx"
-MITSUBA_REMOTE_ROOT = "code/mjrender_mitsuba"
 THROUGHPUT_MODULE = "mjrender.benchmarks.throughput"
 RESULT_MAGIC = "MJRENDER_FPS_RESULT="
-BLENDER_VERSION = "5.3.0"
-BLENDER_ARCHIVE = f"blender-{BLENDER_VERSION}-linux-x64.tar.xz"
-BLENDER_URL = "https://mirror.blender.org/release/Blender5.3/" + BLENDER_ARCHIVE
-BLENDER_SHA256 = "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05"
-BLENDER_REMOTE = f".cache/blender/blender-{BLENDER_VERSION}-linux-x64/blender"
 BACKENDS = backend_names()
 
 
@@ -100,15 +94,6 @@ def _parse_gpus(value: str) -> list[int]:
     return [value - 1 for value in values]
 
 
-def _parse_auto_positive_int(value: str) -> int | None:
-    if value.strip().lower() == "auto":
-        return None
-    number = int(value)
-    if number < 1:
-        raise argparse.ArgumentTypeError("value must be a positive integer or 'auto'")
-    return number
-
-
 def _emit_result(result: dict[str, object]) -> None:
     print(RESULT_MAGIC + json.dumps(result, sort_keys=True), flush=True)
 
@@ -136,11 +121,6 @@ def _remote_ovrtx_command(arguments: list[str]) -> str:
     return f'cd "$HOME/{OVRTX_REMOTE_ROOT}" && PYTHONPATH="$PWD/source" {shlex.join(command)}'
 
 
-def _remote_mitsuba_command(arguments: list[str]) -> str:
-    command = [".venv/bin/python", "-m", THROUGHPUT_MODULE, *arguments]
-    return f'cd "$HOME/{MITSUBA_REMOTE_ROOT}" && PYTHONPATH="$PWD/source" {shlex.join(command)}'
-
-
 def _remote_result(host: str, command: str, timeout: float | None = None) -> dict[str, object]:
     completed = subprocess.run(
         ssh_command(host, command),
@@ -156,49 +136,16 @@ def _remote_result(host: str, command: str, timeout: float | None = None) -> dic
     return _extract_result(combined)
 
 
-def _setup_blender(host: str) -> dict[str, object]:
-    script = f"""set -euo pipefail
-root="$HOME/.cache/blender"
-archive="$root/{BLENDER_ARCHIVE}"
-binary="$root/blender-{BLENDER_VERSION}-linux-x64/blender"
-mkdir -p "$root"
-if [ ! -x "$binary" ]; then
-  if [ ! -s "$archive" ]; then
-    curl -L --fail --retry 5 --retry-delay 3 -o "$archive.part" {shlex.quote(BLENDER_URL)}
-    mv "$archive.part" "$archive"
-  fi
-  printf '%s  %s\n' {BLENDER_SHA256} "$archive" | sha256sum -c -
-  tar -xf "$archive" -C "$root"
-  rm -f "$archive"
-fi
-"$binary" --version | head -1
-"""
-    completed = subprocess.run(
-        ssh_command(host, "bash -s"),
-        input=script,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(f"Blender setup failed on {host}:\n{completed.stderr[-8000:]}")
-    return {"binary": f"~/{BLENDER_REMOTE}", "version": completed.stdout.strip()}
-
-
 def setup_remote(host: str, *, include_optix: bool = True) -> dict[str, object]:
-    from mjrender.backends import mitsuba, mujoco_warp, mujoco_warp_optix, ovrtx
+    from mjrender.backends import mujoco_warp, mujoco_warp_optix, ovrtx
 
     host = validate_ssh_host(host)
     warp_result = mujoco_warp.setup_remote(host, force=True)
     ovrtx_result = ovrtx.setup_remote(host)
-    mitsuba_result = mitsuba.setup_remote(host)
-    blender = _setup_blender(host)
     return {
         "warp_project": warp_result,
         **({"warp-optix": mujoco_warp_optix.setup_remote(host)} if include_optix else {}),
         "ovrtx": ovrtx_result,
-        "mitsuba": mitsuba_result,
-        "blender": blender,
     }
 
 
@@ -596,245 +543,6 @@ def _warp_trial(
     }
 
 
-def _blender_worker(arguments: list[str]) -> int:
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--manifest", required=True)
-    parser.add_argument("--result", required=True)
-    parser.add_argument("--ready", required=True)
-    parser.add_argument("--start", required=True)
-    parser.add_argument("--frames", type=int, required=True)
-    parser.add_argument("--warmup", type=int, required=True)
-    parser.add_argument("--samples", type=int, required=True)
-    args = parser.parse_args(arguments)
-
-    import bpy
-
-    from mjrender.backends import blender
-
-    manifest = blender._worker_build_scene(Path(args.manifest).resolve(), args.samples, live=False)
-    frames = [frame["frame"] for frame in manifest["frames"]]
-    for index in range(args.warmup):
-        bpy.context.scene.frame_set(frames[index % len(frames)])
-        bpy.ops.render.render(write_still=False)
-    Path(args.ready).touch()
-    deadline = time.monotonic() + 900
-    while not Path(args.start).exists():
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Blender start barrier timed out")
-        time.sleep(0.05)
-    started = time.perf_counter()
-    frame_seconds = []
-    for index in range(args.frames):
-        bpy.context.scene.frame_set(frames[index % len(frames)])
-        frame_started = time.perf_counter()
-        bpy.ops.render.render(write_still=False)
-        frame_seconds.append(time.perf_counter() - frame_started)
-    seconds = time.perf_counter() - started
-    result = {
-        "seconds": seconds,
-        "frame_seconds": frame_seconds,
-        "frames": args.frames,
-        "device": bpy.context.scene.get("mjrender_cycles_device", "unknown"),
-        "devices": list(bpy.context.scene.get("mjrender_cycles_devices", ["unknown"])),
-        "result_size": [
-            bpy.context.scene.render.resolution_x,
-            bpy.context.scene.render.resolution_y,
-        ],
-        "threads": bpy.context.scene.render.threads,
-        "persistent_data": bpy.context.scene.render.use_persistent_data,
-        "denoiser": (
-            bpy.context.scene.cycles.denoiser if bpy.context.scene.cycles.use_denoising else "NONE"
-        ),
-        "max_bounces": bpy.context.scene.cycles.max_bounces,
-    }
-    Path(args.result).write_text(json.dumps(result))
-    return 0
-
-
-def _gpu_numa_nodes(gpus: list[int]) -> dict[int, int]:
-    try:
-        completed = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=index,pci.bus_id",
-                "--format=csv,noheader,nounits",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    nodes = {}
-    for line in completed.stdout.splitlines():
-        index_text, bus_id = (part.strip() for part in line.split(",", 1))
-        index = int(index_text)
-        if index not in gpus:
-            continue
-        domain, bus, device = bus_id.lower().split(":")
-        sysfs_path = Path("/sys/bus/pci/devices") / f"{domain[-4:]}:{bus}:{device}"
-        try:
-            node = int((sysfs_path / "numa_node").read_text().strip())
-        except (OSError, ValueError):
-            continue
-        if node >= 0:
-            nodes[index] = node
-    return nodes
-
-
-def _blender_trial(
-    blender: Path,
-    manifest: Path,
-    workdir: Path,
-    workers: int,
-    gpus: list[int],
-    frames: int,
-    warmup: int,
-    samples: int,
-    gpus_per_worker: int,
-    cpu_threads: int,
-    denoiser: str,
-    persistent_data: bool,
-    max_bounces: int,
-    numa_bind: bool,
-) -> dict[str, object]:
-    if gpus_per_worker > len(gpus):
-        raise ValueError(f"gpus_per_worker={gpus_per_worker} exceeds {len(gpus)} selected GPUs")
-    trial = workdir / (
-        f"blender_w{workers}_g{gpus_per_worker}_t{cpu_threads}_"
-        f"{denoiser.lower()}_p{int(persistent_data)}_b{max_bounces}"
-    )
-    shutil.rmtree(trial, ignore_errors=True)
-    trial.mkdir(parents=True)
-    start_path = trial / "start"
-    processes = []
-    streams = []
-    worker_gpu_groups = []
-    numa_bound_workers = []
-    gpu_numa_nodes = _gpu_numa_nodes(gpus) if numa_bind else {}
-    for worker in range(workers):
-        result_path = trial / f"result_{worker}.json"
-        ready_path = trial / f"ready_{worker}"
-        log_path = trial / f"worker_{worker}.log"
-        worker_gpus = [
-            gpus[(worker * gpus_per_worker + offset) % len(gpus)]
-            for offset in range(gpus_per_worker)
-        ]
-        worker_gpu_groups.append(worker_gpus)
-        command = [
-            str(blender),
-            "--background",
-            "--python-use-system-env",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(Path(__file__).resolve()),
-            "--",
-            "__blender_worker",
-            "--manifest",
-            str(manifest),
-            "--result",
-            str(result_path),
-            "--ready",
-            str(ready_path),
-            "--start",
-            str(start_path),
-            "--frames",
-            str(frames),
-            "--warmup",
-            str(warmup),
-            "--samples",
-            str(samples),
-        ]
-        worker_nodes = {gpu_numa_nodes.get(gpu) for gpu in worker_gpus}
-        if None not in worker_nodes and len(worker_nodes) == 1 and shutil.which("numactl"):
-            node = worker_nodes.pop()
-            command = [
-                "numactl",
-                f"--cpunodebind={node}",
-                f"--membind={node}",
-                *command,
-            ]
-            numa_bound_workers.append(worker)
-        environment = os.environ.copy()
-        environment["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, worker_gpus))
-        environment["BLENDER_CYCLES_DEVICE"] = "OPTIX"
-        environment["BLENDER_CPU_THREADS"] = str(cpu_threads)
-        environment["BLENDER_DENOISER"] = denoiser
-        environment["BLENDER_PERSISTENT_DATA"] = "1" if persistent_data else "0"
-        environment["BLENDER_MAX_BOUNCES"] = str(max_bounces)
-        environment["OMP_NUM_THREADS"] = str(cpu_threads)
-        environment["OPENBLAS_NUM_THREADS"] = str(cpu_threads)
-        stream = log_path.open("wb")
-        streams.append(stream)
-        processes.append(
-            subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, env=environment)
-        )
-    try:
-        deadline = time.monotonic() + 1200
-        while True:
-            ready_count = len(list(trial.glob("ready_*")))
-            if ready_count == workers:
-                break
-            failures = [
-                worker
-                for worker, process in enumerate(processes)
-                if (code := process.poll()) is not None
-                and (code != 0 or not (trial / f"ready_{worker}").is_file())
-            ]
-            if failures:
-                logs = "\n".join(
-                    path.read_text(errors="replace")[-4000:] for path in trial.glob("*.log")
-                )
-                raise RuntimeError(f"Blender worker failed during warmup:\n{logs}")
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"Only {ready_count}/{workers} Blender workers became ready")
-            time.sleep(0.25)
-        started = time.perf_counter()
-        start_path.touch()
-        return_codes = [process.wait(timeout=1800) for process in processes]
-        wall_seconds = time.perf_counter() - started
-        if any(return_codes):
-            logs = "\n".join(
-                path.read_text(errors="replace")[-4000:] for path in trial.glob("*.log")
-            )
-            raise RuntimeError(f"Blender workers failed with {return_codes}:\n{logs}")
-    finally:
-        for process in processes:
-            if process.poll() is None:
-                process.terminate()
-        for stream in streams:
-            stream.close()
-    results = [
-        json.loads((trial / f"result_{worker}.json").read_text()) for worker in range(workers)
-    ]
-    total_frames = workers * frames
-    return {
-        "workers": workers,
-        "gpus_per_worker": gpus_per_worker,
-        "worker_gpu_groups": worker_gpu_groups,
-        "gpus_used": sorted({gpu for group in worker_gpu_groups for gpu in group}),
-        "cpu_threads_per_worker": cpu_threads,
-        "numa_requested": numa_bind,
-        "numa_bound": len(numa_bound_workers) == workers,
-        "persistent_data": persistent_data,
-        "denoiser": denoiser,
-        "max_bounces": max_bounces,
-        "frames_per_worker": frames,
-        "total_frames": total_frames,
-        "wall_seconds": wall_seconds,
-        "render_fps": total_frames / max(wall_seconds, 1e-9),
-        "rgb_fps": None,
-        "throughput_fps": total_frames / max(wall_seconds, 1e-9),
-        "worker_seconds": [result["seconds"] for result in results],
-        "frame_seconds": [result["frame_seconds"] for result in results],
-        "devices": sorted({result["device"] for result in results}),
-        "device_names": [result["devices"] for result in results],
-        "result_sizes": [result["result_size"] for result in results],
-    }
-
-
 def _write_ovrtx_multi_env_stage(bundle_path: Path, environments: int) -> tuple[Path, str]:
     bundle = json.loads(bundle_path.read_text())
     columns = math.ceil(math.sqrt(environments))
@@ -1049,178 +757,6 @@ def _ovrtx_trial(
     }
 
 
-def _mitsuba_denoise_rgb(image, denoiser):
-    if denoiser is None:
-        return image[:, :, :3]
-    return denoiser(
-        image[:, :, :3],
-        image[:, :, 3:6],
-        image[:, :, 6:9],
-    )
-
-
-def _mitsuba_process(
-    worker_index: int,
-    gpu: int,
-    bundle_path: Path,
-    frames: int,
-    warmup: int,
-    start_event,
-    queue,
-) -> None:
-    try:
-        os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu)
-        os.environ["MI_DEFAULT_VARIANT"] = "cuda_ad_rgb"
-        import drjit as dr
-        import numpy as np
-
-        from mjrender.backends import mitsuba as backend
-
-        mi = backend._worker_import_mitsuba()
-        runtime = backend._worker_build_scene(mi, bundle_path)
-        frame_total = int(runtime["bundle"]["frames"])
-        if frame_total < 1:
-            raise RuntimeError("Mitsuba benchmark bundle contains no authored frames")
-        for offset in range(warmup):
-            backend._worker_render_frame(mi, runtime, offset % frame_total)
-        queue.put({"ready": True, "worker": worker_index, "gpu": gpu})
-        if not start_event.wait(timeout=1200):
-            raise TimeoutError("Mitsuba start barrier timed out")
-
-        render_seconds = 0.0
-        readback_seconds = 0.0
-        checksum = 0
-        output_shape = None
-        bundle = runtime["bundle"]
-        for offset in range(frames):
-            index = offset % frame_total
-            started = time.perf_counter()
-            backend._worker_apply_frame(mi, runtime, index)
-            image = mi.render(runtime["scene"], spp=bundle["samples"], seed=index)
-            image = _mitsuba_denoise_rgb(image, runtime["denoiser"])
-            dr.eval(image)
-            dr.sync_thread()
-            render_seconds += time.perf_counter() - started
-
-            started = time.perf_counter()
-            frame = backend._worker_tonemap(image, bundle["tone_exposure"])
-            readback_seconds += time.perf_counter() - started
-            output_shape = list(frame.shape)
-            pixel_sum = int(np.asarray(frame[0, 0], dtype=np.uint64).sum())
-            checksum = (checksum * 16777619 + pixel_sum) % (2**32)
-
-        expected_shape = [int(bundle["height"]), int(bundle["width"]), 3]
-        if output_shape != expected_shape:
-            raise RuntimeError(f"Mitsuba returned shape {output_shape}; expected {expected_shape}")
-        queue.put(
-            {
-                "worker": worker_index,
-                "gpu": gpu,
-                "frames": frames,
-                "render_seconds": render_seconds,
-                "readback_seconds": readback_seconds,
-                "output_shape": output_shape,
-                "checksum": checksum,
-            }
-        )
-    except BaseException as exc:
-        queue.put(
-            {
-                "worker": worker_index,
-                "gpu": gpu,
-                "error": f"{type(exc).__name__}: {exc}",
-                "traceback": traceback.format_exc(),
-            }
-        )
-
-
-def _summarize_mitsuba_results(
-    results: list[dict[str, object]],
-    workers: int,
-    frames: int,
-    wall_seconds: float,
-) -> dict[str, object]:
-    if len(results) != workers:
-        raise ValueError(f"Expected {workers} Mitsuba worker results, received {len(results)}")
-    total_frames = workers * frames
-    render_seconds = max(float(result["render_seconds"]) for result in results)
-    readback_seconds = max(float(result["readback_seconds"]) for result in results)
-    measured_seconds = max(
-        float(result["render_seconds"]) + float(result["readback_seconds"]) for result in results
-    )
-    return {
-        "workers": workers,
-        "worker_gpus": [int(result["gpu"]) for result in results],
-        "gpus_used": sorted({int(result["gpu"]) for result in results}),
-        "frames_per_worker": frames,
-        "total_frames": total_frames,
-        "render_seconds": render_seconds,
-        "readback_seconds": readback_seconds,
-        "measured_seconds": measured_seconds,
-        "wall_seconds": wall_seconds,
-        "render_fps": total_frames / max(render_seconds, 1e-9),
-        "readback_fps": total_frames / max(readback_seconds, 1e-9),
-        "rgb_fps": total_frames / max(measured_seconds, 1e-9),
-        "throughput_fps": total_frames / max(measured_seconds, 1e-9),
-        "worker_render_seconds": [result["render_seconds"] for result in results],
-        "worker_readback_seconds": [result["readback_seconds"] for result in results],
-        "output_shapes": [result["output_shape"] for result in results],
-        "checksums": [result["checksum"] for result in results],
-    }
-
-
-def _mitsuba_worker_gpus(workers: int, gpus: list[int]) -> list[int]:
-    if workers < 1:
-        raise ValueError("Mitsuba workers must be at least 1")
-    if not gpus:
-        raise ValueError("At least one GPU is required for a Mitsuba trial")
-    return [gpus[worker_index % len(gpus)] for worker_index in range(workers)]
-
-
-def _mitsuba_trial(
-    bundle_path: Path,
-    workers: int,
-    gpus: list[int],
-    frames: int,
-    warmup: int,
-) -> dict[str, object]:
-    if frames < 1:
-        raise ValueError("Mitsuba frames must be at least 1")
-    worker_gpus = _mitsuba_worker_gpus(workers, gpus)
-    context = multiprocessing.get_context("spawn")
-    start_event = context.Event()
-    queue = context.Queue()
-    processes = []
-    for worker_index, gpu in enumerate(worker_gpus):
-        process = context.Process(
-            target=_mitsuba_process,
-            args=(
-                worker_index,
-                gpu,
-                bundle_path,
-                frames,
-                warmup,
-                start_event,
-                queue,
-            ),
-        )
-        process.start()
-        processes.append(process)
-    try:
-        _collect_ready(processes, queue, workers, "Mitsuba")
-        started = time.perf_counter()
-        start_event.set()
-        results = _finish_process_trial(processes, queue, workers, "Mitsuba")
-        wall_seconds = time.perf_counter() - started
-    finally:
-        for process in processes:
-            if process.is_alive():
-                process.terminate()
-                process.join(timeout=10)
-    results.sort(key=lambda result: int(result["worker"]))
-    return _summarize_mitsuba_results(results, workers, frames, wall_seconds)
-
-
 def _prepare_bundles(
     destination: Path,
     frames: int,
@@ -1229,25 +765,17 @@ def _prepare_bundles(
     fps: int,
     samples: int,
 ) -> dict[str, object]:
-    from mjrender.backends.blender import prepare_blender_bundle
-    from mjrender.backends.mitsuba import prepare_mitsuba_bundle
     from mjrender.backends.ovrtx import prepare_ovrtx_bundle
 
     destination = _validated_benchmark_destination(destination)
     shutil.rmtree(destination, ignore_errors=True)
-    blender_dir = destination / "blender"
-    mitsuba_dir = destination / "mitsuba"
     ovrtx_dir = destination / "ovrtx"
     times = [index / fps for index in range(max(1, frames))]
-    blender_manifest = prepare_blender_bundle(blender_dir, times, width, height, fps)
-    mitsuba_bundle = prepare_mitsuba_bundle(mitsuba_dir, times, width, height, fps, samples)
     ovrtx_bundle = prepare_ovrtx_bundle(
         ovrtx_dir, times, width, height, fps, samples, "PathTracing"
     )
     return {
         "destination": str(destination),
-        "blender_manifest": str(blender_manifest),
-        "mitsuba_bundle": str(mitsuba_bundle),
         "ovrtx_bundle": str(ovrtx_bundle),
     }
 
@@ -1308,28 +836,29 @@ def run_suite(args: argparse.Namespace) -> dict[str, object]:
     missing = sorted(set(gpus) - set(available_gpus))
     if missing:
         raise ValueError(f"Requested GPU indices are unavailable on {args.host}: {missing}")
-    remote_workdir = f"~/{REMOTE_ROOT}/build/fps_benchmark"
-    prepared = _remote_result(
-        args.host,
-        _remote_uv_command(
-            [
-                "__prepare",
-                "--destination",
-                "build/fps_benchmark",
-                "--frames",
-                str(args.frames),
-                "--width",
-                str(args.width),
-                "--height",
-                str(args.height),
-                "--fps",
-                str(args.fps),
-                "--samples",
-                str(args.samples),
-            ]
-        ),
-        timeout=300,
-    )
+    prepared = None
+    if "ovrtx" in args.backends:
+        prepared = _remote_result(
+            args.host,
+            _remote_uv_command(
+                [
+                    "__prepare",
+                    "--destination",
+                    "build/fps_benchmark",
+                    "--frames",
+                    str(args.frames),
+                    "--width",
+                    str(args.width),
+                    "--height",
+                    str(args.height),
+                    "--fps",
+                    str(args.fps),
+                    "--samples",
+                    str(args.samples),
+                ]
+            ),
+            timeout=300,
+        )
     common = _trial_arguments(args, gpus)
     results = {}
     if "opengl" in args.backends:
@@ -1366,59 +895,8 @@ def run_suite(args: argparse.Namespace) -> dict[str, object]:
             "trials": trials,
             "best": _best_trial(trials),
         }
-    if "blender" in args.backends:
-
-        def run_blender_trial(workers: int) -> dict[str, object]:
-            cpu_threads = args.blender_cpu_threads
-            if cpu_threads is None:
-                logical_cpus = int(hardware["logical_cpus"])
-                cpu_threads = max(1, min(8, logical_cpus // max(1, workers * 6)))
-            return _remote_result(
-                args.host,
-                _remote_uv_command(
-                    [
-                        "__blender",
-                        "--blender",
-                        f"~/{BLENDER_REMOTE}",
-                        "--manifest",
-                        prepared["blender_manifest"],
-                        "--workdir",
-                        f"{remote_workdir}/blender_trials",
-                        "--workers",
-                        str(workers),
-                        "--samples",
-                        str(args.samples),
-                        "--gpus-per-worker",
-                        str(args.blender_gpus_per_worker),
-                        "--cpu-threads",
-                        str(cpu_threads),
-                        "--denoiser",
-                        args.blender_denoiser,
-                        "--persistent-data",
-                        str(int(args.blender_persistent_data)),
-                        "--max-bounces",
-                        str(args.blender_max_bounces),
-                        "--numa-bind",
-                        str(int(args.blender_numa_bind)),
-                        *common,
-                    ]
-                ),
-                timeout=3600,
-            )
-
-        trials = _run_trials(
-            args.blender_workers,
-            run_blender_trial,
-        )
-        results["blender"] = {
-            "strategy": (
-                "persistent headless Cycles/OptiX workers with explicit GPU groups, "
-                "CPU thread limits, and NUMA affinity"
-            ),
-            "trials": trials,
-            "best": _best_trial(trials),
-        }
     if "ovrtx" in args.backends:
+        assert prepared is not None
         trials = _run_trials(
             args.ovrtx_batches,
             lambda environments: _remote_result(
@@ -1446,31 +924,6 @@ def run_suite(args: argparse.Namespace) -> dict[str, object]:
             "trials": trials,
             "best": _best_trial(trials),
         }
-    if "mitsuba" in args.backends:
-        trials = _run_trials(
-            args.mitsuba_workers,
-            lambda workers: _remote_result(
-                args.host,
-                _remote_mitsuba_command(
-                    [
-                        "__mitsuba",
-                        "--bundle",
-                        prepared["mitsuba_bundle"],
-                        "--workers",
-                        str(workers),
-                        *common,
-                    ]
-                ),
-                timeout=3600,
-            ),
-        )
-        results["mitsuba"] = {
-            "strategy": (
-                "persistent CUDA/OptiX processes assigned round-robin across selected GPUs"
-            ),
-            "trials": trials,
-            "best": _best_trial(trials),
-        }
     return {
         "schema_version": 1,
         "generated_at": datetime.now(UTC).isoformat(),
@@ -1484,19 +937,6 @@ def run_suite(args: argparse.Namespace) -> dict[str, object]:
             "timed_steps_or_frames": args.frames,
             "warmup": args.warmup,
             "path_tracing_samples": args.samples,
-            "blender": {
-                "gpus_per_worker": args.blender_gpus_per_worker,
-                "cpu_threads_per_worker": args.blender_cpu_threads or "auto",
-                "denoiser": args.blender_denoiser,
-                "persistent_data": args.blender_persistent_data,
-                "max_bounces": args.blender_max_bounces,
-                "numa_bind": args.blender_numa_bind,
-            },
-            "mitsuba": {
-                "workers": args.mitsuba_workers,
-                "variant": "cuda_ad_rgb",
-                "denoiser": "OptiX",
-            },
             "gpus": gpus,
             "encoding_included": False,
         },
@@ -1504,9 +944,7 @@ def run_suite(args: argparse.Namespace) -> dict[str, object]:
             "Steady-state rendering of the canonical moving FR3 scene. Initialization, shader "
             "compilation, warmup, video encoding, and SSH transfer are excluded. "
             "throughput_fps is the comparable completed-image metric; render_fps measures the "
-            "renderer call and may exclude an asynchronous GPU-to-host mapping step. Mitsuba "
-            "workers retain one scene, CUDA context, and OptiX denoiser for the entire trial; "
-            "readback_fps isolates their GPU-to-host conversion."
+            "renderer call and may exclude an asynchronous GPU-to-host mapping step."
         ),
         "setup": setup,
         "results": results,
@@ -1524,9 +962,6 @@ def _trial_label(backend: str, trial: dict[str, object]) -> str:
         return f"batch {trial['batch_per_gpu']} × {trial['gpu_processes']} GPUs"
     if backend == "ovrtx":
         return f"tile {trial['batch_per_gpu']} × {trial['gpu_processes']} GPU processes"
-    if backend == "blender" and int(trial.get("gpus_per_worker", 1)) > 1:
-        noun = "process" if int(trial["workers"]) == 1 else "processes"
-        return f"{trial['workers']} {noun} × {trial['gpus_per_worker']} GPUs"
     noun = "process" if int(trial["workers"]) == 1 else "processes"
     return f"{trial['workers']} {noun}"
 
@@ -1546,22 +981,16 @@ def format_markdown(result: dict[str, object]) -> str:
         f"- GPUs: {len(hardware['gpus'])} × {hardware['gpus'][0]['name']}",
         f"- Resolution: {config['width']}×{config['height']} per environment",
         f"- Scene: `{config['scene']}` with the shared robot and multi-view camera trajectory",
-        f"- Path tracers: {config['path_tracing_samples']} samples per pixel",
+        f"- Path tracer (`ovrtx`): {config['path_tracing_samples']} samples per pixel",
         f"- Warmup: {config['warmup']} frames; timed work: "
-        f"{config['timed_steps_or_frames']} frames/steps"
-        + (
-            f" ({config['blender_timed_frames']} frames for Blender)"
-            if config.get("blender_timed_frames")
-            else ""
-        ),
+        f"{config['timed_steps_or_frames']} frames/steps",
         "- Video encoding, initialization, shader compilation, and SSH transfer are excluded.",
         "",
         "`throughput_fps` is the primary comparison: it measures completed images available "
-        "through each backend's normal result API. For Warp, ovrtx, and Mitsuba this includes "
-        "GPU-to-host RGB transfer; OpenGL always returns host pixels; Blender completes an "
-        "internal Render Result. `render_fps` is also shown, but can exclude asynchronous "
-        "result mapping. `readback_fps` isolates GPU-to-host conversion where the backend "
-        "reports it.",
+        "through each backend's normal result API. For Warp, Warp + OptiX, and ovrtx this "
+        "includes GPU-to-host RGB transfer; OpenGL always returns host pixels. `render_fps` "
+        "is also shown, but can exclude asynchronous result mapping. `readback_fps` isolates "
+        "GPU-to-host conversion where the backend reports it.",
         "",
         "## Best measured throughput",
         "",
@@ -1614,12 +1043,6 @@ def format_markdown(result: dict[str, object]) -> str:
             else:
                 count = trial["workers"]
             notes = f"GPUs {trial.get('gpus_used', [])}"
-            if backend == "blender":
-                notes += (
-                    f"; {trial['cpu_threads_per_worker']} CPU threads/process; "
-                    f"{trial['denoiser']} denoiser; "
-                    f"{'persistent' if trial['persistent_data'] else 'non-persistent'} data"
-                )
             lines.append(
                 f"| {name} | {count} | "
                 f"{_format_number(trial.get('throughput_fps', trial['render_fps']))} | "
@@ -1627,37 +1050,6 @@ def format_markdown(result: dict[str, object]) -> str:
                 f"{_format_number(trial.get('readback_fps'))} | "
                 f"{_format_number(trial.get('rgb_fps'))} | {notes} |"
             )
-        if backend == "blender" and details.get("optimization_comparison"):
-            lines.extend(
-                [
-                    "",
-                    "### Blender optimization A/B",
-                    "",
-                    "| Configuration | Throughput FPS | Relative to original |",
-                    "| --- | ---: | ---: |",
-                ]
-            )
-            baseline = float(details["optimization_comparison"][0]["throughput_fps"])
-            for comparison in details["optimization_comparison"]:
-                fps = float(comparison["throughput_fps"])
-                lines.append(
-                    f"| {comparison['label']} | {_format_number(fps)} | {fps / baseline:.2f}× |"
-                )
-        if backend == "blender" and details.get("device_layout_trials"):
-            lines.extend(
-                [
-                    "",
-                    "### Blender GPU layout A/B",
-                    "",
-                    "| Layout | Throughput FPS |",
-                    "| --- | ---: |",
-                ]
-            )
-            for layout in details["device_layout_trials"]:
-                lines.append(
-                    f"| {_trial_label('blender', layout)} | "
-                    f"{_format_number(layout['throughput_fps'])} |"
-                )
     lines.extend(
         [
             "",
@@ -1666,8 +1058,8 @@ def format_markdown(result: dict[str, object]) -> str:
             "Use the peak of each scaling curve for aggregate dataset-generation throughput. "
             "Use the single-worker or single-environment row for latency-sensitive interactive "
             "rendering. These figures compare the configured pipelines, not equal perceptual "
-            "quality: OpenGL and Warp use their native raster/ray settings, while Blender, "
-            "ovrtx, and Mitsuba use the stated path-tracing sample count.",
+            "quality: OpenGL, Warp, and Warp + OptiX use their native raster/ray settings, "
+            "while ovrtx uses the stated path-tracing sample count.",
             "",
         ]
     )
@@ -1698,40 +1090,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=[1, 4, 16, 64, 128, 256],
         help="Batch sizes per GPU for both Warp and warp-optix",
     )
-    parser.add_argument(
-        "--blender-workers",
-        type=_parse_positive_ints,
-        default=[1, 2, 4, 8, 16, 32, 48, 64, 96],
-    )
-    parser.add_argument("--blender-gpus-per-worker", type=int, default=1)
-    parser.add_argument(
-        "--blender-cpu-threads",
-        type=_parse_auto_positive_int,
-        default=None,
-        help="CPU threads per process; auto budgets about one-sixth of host CPUs across workers",
-    )
-    parser.add_argument(
-        "--blender-denoiser",
-        choices=("OPTIX", "OPENIMAGEDENOISE", "NONE"),
-        default="OPTIX",
-    )
-    parser.add_argument(
-        "--blender-persistent-data",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-    )
-    parser.add_argument("--blender-max-bounces", type=int, default=12)
-    parser.add_argument("--blender-numa-bind", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--ovrtx-batches", type=_parse_positive_ints, default=[1, 4, 16])
-    parser.add_argument(
-        "--mitsuba-workers",
-        type=_parse_positive_ints,
-        default=[1, 2, 4, 8, 16, 32],
-        help=(
-            "Persistent Mitsuba CUDA worker-process counts to sweep; workers are assigned "
-            "round-robin across --gpus"
-        ),
-    )
     parser.add_argument("--no-setup", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("outputs/fps_benchmark.json"))
     parser.add_argument("--report", type=Path, default=Path("outputs/fps_benchmark.md"))
@@ -1751,8 +1110,6 @@ def _internal_parser() -> argparse.ArgumentParser:
 
 def _run_internal(arguments: list[str]) -> int:
     mode = arguments[0]
-    if mode == "__blender_worker":
-        return _blender_worker(arguments[1:])
     if mode == "__hardware":
         _emit_result(_hardware_info())
         return 0
@@ -1824,52 +1181,6 @@ def _run_internal(arguments: list[str]) -> int:
                 args.warmup,
                 args.fps,
                 ray_backend=args.ray_backend,
-            )
-        )
-        return 0
-    if mode == "__mitsuba":
-        parser.add_argument("--bundle", type=Path, required=True)
-        parser.add_argument("--workers", type=int, required=True)
-        args = parser.parse_args(arguments[1:])
-        _emit_result(
-            _mitsuba_trial(
-                args.bundle.expanduser().resolve(),
-                args.workers,
-                args.gpus,
-                args.frames,
-                args.warmup,
-            )
-        )
-        return 0
-    if mode == "__blender":
-        parser.add_argument("--blender", type=Path, required=True)
-        parser.add_argument("--manifest", type=Path, required=True)
-        parser.add_argument("--workdir", type=Path, required=True)
-        parser.add_argument("--workers", type=int, required=True)
-        parser.add_argument("--samples", type=int, required=True)
-        parser.add_argument("--gpus-per-worker", type=int, required=True)
-        parser.add_argument("--cpu-threads", type=int, required=True)
-        parser.add_argument("--denoiser", required=True)
-        parser.add_argument("--persistent-data", type=int, choices=(0, 1), required=True)
-        parser.add_argument("--max-bounces", type=int, required=True)
-        parser.add_argument("--numa-bind", type=int, choices=(0, 1), required=True)
-        args = parser.parse_args(arguments[1:])
-        _emit_result(
-            _blender_trial(
-                args.blender.expanduser().resolve(),
-                args.manifest.expanduser().resolve(),
-                args.workdir.expanduser().resolve(),
-                args.workers,
-                args.gpus,
-                args.frames,
-                args.warmup,
-                args.samples,
-                args.gpus_per_worker,
-                args.cpu_threads,
-                args.denoiser,
-                bool(args.persistent_data),
-                args.max_bounces,
-                bool(args.numa_bind),
             )
         )
         return 0

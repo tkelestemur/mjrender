@@ -15,10 +15,8 @@
     "gpu": "NVIDIA L4",
     "driver": "595.99.02"
   },
-  "composition": "CUDA NVDEC / overlay_cuda / NVENC",
+  "composition": "4-way 2x2 tiled composition",
   "runtime_versions": {
-    "blender": "5.3.0",
-    "mitsuba": "3.9.1",
     "mujoco": "4.0.1",
     "mujoco_warp": "4.0.1",
     "warp": "1.19.0",
@@ -26,16 +24,6 @@
     "mujoco_warp_optix_commit": "cafb631fbda1ff69ef9db0bd6c6bc57896dc889d",
     "ovrtx": "0.7.0.1794596436",
     "ovstage": "0.4.0.1794520352"
-  },
-  "historical_cosmos_runtime_versions": {
-    "blender": "5.1.2",
-    "cosmos_model": "nvidia/Cosmos3-Super",
-    "cosmos_model_revision": "e0262be9d8f7586bc24c069a2aed2b665bdff266",
-    "mitsuba": "3.9.0",
-    "mujoco": "3.10.0",
-    "mujoco_warp": "3.10.0.1",
-    "ovrtx": "0.4.0.346409",
-    "ovstage": "0.1.0.346039"
   },
   "artifacts": {
     "mujoco_opengl.mp4": {
@@ -77,19 +65,6 @@
       "backend": "warp-optix",
       "regenerated": true
     },
-    "blender.mp4": {
-      "frames": 720,
-      "fps": 24.0,
-      "duration": 30.0,
-      "size": [
-        1280,
-        720
-      ],
-      "bytes": 14496645,
-      "sha256": "cecc818675f8763a9d41d2c4145a98b1dce23d3b60559a6a5da7379f1f93078c",
-      "backend": "blender",
-      "regenerated": true
-    },
     "ovrtx.mp4": {
       "frames": 720,
       "fps": 24.0,
@@ -103,73 +78,18 @@
       "backend": "ovrtx",
       "regenerated": true
     },
-    "mitsuba.mp4": {
-      "frames": 720,
-      "fps": 24.0,
-      "duration": 30.0,
-      "size": [
-        1280,
-        720
-      ],
-      "bytes": 22342539,
-      "sha256": "854da5c8579a74aa9af0a88ebe2027b51ff45fd06cd9987926b06984b72f358c",
-      "backend": "mitsuba",
-      "regenerated": true
-    },
     "all_tiled.mp4": {
       "frames": 720,
       "fps": 24.0,
       "duration": 30.0,
       "size": [
-        3840,
+        2560,
         1440
       ],
-      "bytes": 114837337,
-      "sha256": "751b9ca8e7a446a57790f3ee931d887fb5baf8d3c211d922c90355c612654bcc",
+      "bytes": 33220019,
+      "sha256": "523f7e87966a4abbeaf5fc0ec091816815887d07188974dcc9580c951dbeefb7",
       "backend": "all",
       "regenerated": true
-    },
-    "cosmos3_super_depth.mp4": {
-      "backend": "cosmos3",
-      "bytes": 6875993,
-      "duration": 5.04,
-      "fps": 24.0,
-      "frames": 121,
-      "sha256": "8b9f39f21f516b929852fa78024fcd28e07b32d71ab66b87758ab1dbfc821cb5",
-      "size": [
-        1280,
-        720
-      ],
-      "regenerated": false,
-      "provenance": "Retained historical Cosmos 3 example"
-    },
-    "cosmos3_super_depth_conditioning/depth.mp4": {
-      "backend": "cosmos3-conditioning",
-      "regenerated": false,
-      "provenance": "Retained conditioning for the historical Cosmos 3 example",
-      "bytes": 435602,
-      "duration": 5.04,
-      "fps": 24.0,
-      "frames": 121,
-      "sha256": "725921ce26dd27596729d38ff056985bdb05b41cc929e868e6dead23ccf39443",
-      "size": [
-        1280,
-        720
-      ]
-    },
-    "cosmos3_super_depth_conditioning/input.mp4": {
-      "backend": "cosmos3-conditioning",
-      "regenerated": false,
-      "provenance": "Retained conditioning for the historical Cosmos 3 example",
-      "bytes": 128950,
-      "duration": 0.04,
-      "fps": 24.0,
-      "frames": 1,
-      "sha256": "5e0de8325a9c8e5edaa1998abadae73ba4963fe4ae858eb299364ed709c2a9f6",
-      "size": [
-        1280,
-        720
-      ]
     }
   }
 }

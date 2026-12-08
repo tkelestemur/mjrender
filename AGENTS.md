@@ -10,10 +10,8 @@ reflect rendering quality and performance, not different geometry, animation, ca
 materials, or lighting.
 
 The canonical environment is assembled with MuJoCo `MjSpec` in `src/mjrender/scene.py`.
-The six regular backends are MuJoCo OpenGL (`opengl`), MuJoCo Warp (`warp`), Warp +
-OptiX (`warp-optix`), Blender Cycles (`blender`), remote NVIDIA ovrtx (`ovrtx`), and
-remote Mitsuba 3 (`mitsuba`). Cosmos 3 is an optional generative post-process, not
-another renderer.
+The four GPU-accelerated backends are MuJoCo OpenGL (`opengl`), MuJoCo Warp (`warp`),
+Warp + OptiX (`warp-optix`), and remote NVIDIA ovrtx (`ovrtx`).
 
 ## Repository layout
 
@@ -24,11 +22,11 @@ another renderer.
 - `src/mjrender/registry.py`: single source of truth for backend names, modules, titles, and capabilities.
 - `src/mjrender/backends/`: renderer adapters and isolated worker entry points.
 - `src/mjrender/cli.py`: CLI argument parsing, validation, and command dispatch.
-- `src/mjrender/workflows/`: multi-backend tiled recording (`tiled.py`) and Cosmos 3 (`cosmos3.py`).
+- `src/mjrender/workflows/`: multi-backend tiled recording (`tiled.py`).
 - `src/mjrender/benchmarks/throughput.py`: multi-GPU steady-state throughput harness.
 - `src/mjrender/pixels.py`, `media.py`, `remote.py`, `processes.py`: device RGB kernels, encoding/display, SSH/rsync/cleanup, and subprocess supervision.
-- `runtime/`: frozen Linux worker environments (`warp`, `warp-optix`, `mitsuba`, `ovrtx`) and `cosmos/manifest.toml`.
-- `docs/`: detailed notes on backend parity, benchmarking, and Cosmos 3.
+- `runtime/`: frozen Linux worker environments (`warp`, `warp-optix`, `ovrtx`).
+- `docs/`: detailed notes on backend parity and benchmarking.
 - `tests/`: unit and marked `integration`, `gpu`, and `remote` pytest suites.
 - `third_party/`, `videos/`: vendored FR3 assets and Git-LFS curated comparison videos with `videos/manifest.json`.
 
@@ -39,15 +37,12 @@ another renderer.
   `warp-optix==0.3.2` currently publishes `cp312` wheels only).
 - Run Python tools through `uv run` so they use the managed environment.
 - Keep shared dependency versions aligned between root `uv.lock` and `runtime/*/uv.lock`,
-  and keep version constants in `mitsuba.py`, `ovrtx.py`, and `cosmos3.py` in sync with
+  and keep version constants in `mujoco_warp_optix.py` and `ovrtx.py` in sync with
   their runtime pins (enforced by `tests/test_dependencies.py`).
-- Blender is an external application and runs the `mjrender.backends.blender`
-  worker with its bundled, version-matched Python API. Do not install a mismatched `bpy`
-  wheel into the uv environment.
-- Linux CUDA/RTX rendering, remote benchmarks, and Cosmos 3 use a configurable SSH host.
+- Linux CUDA/RTX rendering and remote benchmarks use a configurable SSH host.
   Documentation and tests must use the neutral `render-host` placeholder and must not
-  expose maintainer hostnames, IPs, or local paths. Keep model caches, downloaded
-  runtimes, and generated build products outside Git.
+  expose maintainer hostnames, IPs, or local paths. Keep downloaded runtimes and
+  generated build products outside Git.
 
 ## Architecture and coding rules
 
@@ -61,11 +56,10 @@ another renderer.
 - Backend adapters should expose the same functional surface where applicable:
   `backend_status`, `render_frame`, `render_still`, `render_live`, `record_video`, and
   `benchmark`.
-- Keep CLI parsing and dispatch in `src/mjrender/cli.py`, multi-backend and
-  generative workflows in `src/mjrender/workflows/`, and backend-specific
-  implementation in `src/mjrender/backends/`.
-- Keep Blender subprocesses and remote renderer workers isolated. Do not move Blender
-  rendering into the uv interpreter.
+- Keep CLI parsing and dispatch in `src/mjrender/cli.py`, multi-backend workflows in
+  `src/mjrender/workflows/`, and backend-specific implementation in
+  `src/mjrender/backends/`.
+- Keep remote renderer workers isolated.
 - Fail explicitly rather than silently falling back: `warp-optix` must reject fallback to
   ordinary `warp`, and CUDA tiled FFmpeg composition must report errors rather than
   silently switching to CPU filters.
@@ -113,15 +107,12 @@ were actually checked.
   `videos/manifest.json` sizes and SHA-256 digests in sync and never leave local absolute
   paths (`/Users/`, `/home/`, `/private/`) in checked-in metadata.
 - Never commit `.venv`, `build`, `outputs`, caches, rendered frame sequences, generated
-  benchmark reports, downloaded Blender/ovrtx distributions, model weights, access
-  tokens, or credentials.
-- The Cosmos service must remain loopback-only on its remote host. Do not expose its API
-  publicly or add secrets to command-line examples.
+  benchmark reports, downloaded ovrtx distributions, access tokens, or credentials.
 
 ## Documentation
 
 Update `README.md` and the relevant docs under `docs/` (`docs/backend-parity.md`,
-`docs/benchmarking.md`, `docs/cosmos3.md`) whenever commands, defaults, backend
-availability, remote host setup, parity compensations, or performance behavior changes.
+`docs/benchmarking.md`) whenever commands, defaults, backend availability, remote host
+setup, parity compensations, or performance behavior changes.
 Keep examples executable from the repository root. Review `THIRD_PARTY.md` before
 publishing benchmark results.

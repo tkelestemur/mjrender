@@ -26,26 +26,12 @@ _BACKENDS = {
         "samples": False,
         "aovs": False,
     },
-    "blender": {
-        "module": "mjrender.backends.blender",
-        "title": "Blender Cycles",
-        "remote": False,
-        "samples": True,
-        "aovs": False,
-    },
     "ovrtx": {
         "module": "mjrender.backends.ovrtx",
         "title": "NVIDIA ovrtx",
         "remote": True,
         "samples": True,
         "aovs": True,
-    },
-    "mitsuba": {
-        "module": "mjrender.backends.mitsuba",
-        "title": "Mitsuba 3",
-        "remote": True,
-        "samples": True,
-        "aovs": False,
     },
 }
 

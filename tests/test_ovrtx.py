@@ -36,7 +36,7 @@ def test_ovrtx_matrix_uses_usd_row_vector_convention():
     np.testing.assert_array_equal(matrix[3, :3], [1.0, 2.0, 3.0])
 
 
-def test_ovrtx_floor_matches_blenders_200_meter_checker_plane():
+def test_ovrtx_floor_uses_200_meter_checker_plane():
     vertices, faces, uvs = render_ovrtx._plane_mesh()
 
     np.testing.assert_array_equal(vertices.min(axis=0), [-100.0, -100.0, 0.0])
